@@ -126,7 +126,7 @@ SKINS = {
     "pistol": {
         "compact": {"steel": ((0.03, 0.032, 0.036), 0.95, 0.34, STEEL, 0.9), "wood": ((0.02, 0.021, 0.023), 0.0, 0.7),
                     "red": ((0.62, 0.40, 0.13), 1.0, 0.28)},
-        "hunter": {"steel": ((0.66, 0.65, 0.62), 1.0, 0.18, (0.9, 0.9, 0.9), 0.4),
+        "hunter": {"steel": ((0.66, 0.65, 0.62), 1.0, 0.18, (0.9, 0.9, 0.9), 0.4, dict(color2=(0.56, 0.55, 0.52))),
                    "wood": ((0.2, 0.035, 0.02), 0.0, 0.32, (0.4, 0.14, 0.08), 0.4, dict(WOODGRAIN, color2=(0.06, 0.01, 0.008))),
                    "red": ((0.75, 0.5, 0.16), 1.0, 0.22)},
     },
@@ -290,15 +290,21 @@ def trigger(y=0.045, z=0.040, mat="steel", guard="polymer", reach=0.040):
     cut(g, c)
 
 
-def sight(y_rear, y_front, z, part="body"):
+def sight(y_rear, y_front, z, part="body", front_base=None):
+    """Iron sights. The front post can stand on something lower than the rear sight."""
     for s in (-1, 1):
         box(y_rear - .005, y_rear + .005, z, z + .011, .006, "gunmetal", part, s * .0065, .0008)
         cyl(y_rear - .0055, y_rear - .0045, z + .0075, .0014, "glow", part, s * .0065, 12, .0001)
     box(y_rear - .005, y_rear + .005, z, z + .0035, .019, "gunmetal", part, bevel=.0006)
-    prof([(y_front - .008, z), (y_front + .005, z), (y_front + .003, z + .0105), (y_front - .002, z + .0105)],
+    base = z if front_base is None else front_base
+    if front_base is not None:
+        box(y_front - .012, y_front + .010, base - .004, base + .004, .016, "gunmetal", part, bevel=.001)
+    prof([(y_front - .008, base), (y_front + .005, base), (y_front + .003, z + .0105), (y_front - .002, z + .0105)],
          .0036, "gunmetal", part, bevel=.0005)
-    cyl(y_front - .0030, y_front - .0018, z + .0078, .0014, "glow", part, 0, 12, .0001)
-    ANCHORS["sight"] = (0, y_rear, z + .0085)
+    # The post leans, so work out where its back face is at the height of the dot.
+    face = y_front - .008 + .006 * (z + .0078 - base) / (z + .0105 - base)
+    cyl(face - .0012, face + .0010, z + .0078, .0014, "glow", part, 0, 12, .0001)
+    ANCHORS["sight"] = (0, y_rear, z + .0112)     # the eye looks just over the front post
 
 
 def reflex(y, z, part="body"):
@@ -306,7 +312,7 @@ def reflex(y, z, part="body"):
     box(y - .016, y + .018, z, z + .006, .026, "gunmetal", part, bevel=.0012)
     hood = box(y + .004, y + .013, z + .004, z + .032, .030, "gunmetal", part, bevel=.0022, segments=3)
     cut(hood, box(y - .02, y + .04, z + .0075, z + .0285, .023, "dark", bevel=0))
-    ANCHORS["sight"] = (0, y, z + .018)
+    ANCHORS["sight"] = ANCHORS["optic"] = (0, y, z + .018)
 
 
 # ---------------------------------------------------------------- the five weapons
@@ -355,7 +361,7 @@ def pistol():
     prof([(-.018, .052), (.006, .052), (.006, .056), (-.018, .057)], .0035, "steel", x=-.0145, bevel=.0008)
     prof([(.028, .050), (.060, .050), (.058, .056), (.030, .057)], .0035, "steel", x=-.0145, bevel=.0008)
     screws([(-.012, .030), (-.026, -.046)], .0162, mat="brass")
-    ANCHORS.update(muzzle=(0, tip + .002, z), foregrip=(0, .010, -.045), mag=(0, -.028, -.075), eject=(.016, .066, .088))
+    ANCHORS.update(rack=(0, -.030, .080), muzzle=(0, tip + .002, z), foregrip=(0, .010, -.045), mag=(0, -.028, -.075), eject=(.016, .066, .088))
 
 
 def rifle():
@@ -389,7 +395,7 @@ def rifle():
     if VARIANT == "marksman":                                                        # long scope, hollow so you can see through
         for y in (.010, .092):
             box(y, y + .016, .1165, .137, .022, "gunmetal", bevel=.0015)
-            cyl(y, y + .016, .152, .0205, "gunmetal")
+            cut(cyl(y, y + .016, .152, .0205, "gunmetal"), cyl(y - .01, y + .03, .152, .0160, "dark", chamfer=0))
         scope = lathe([(-.062, .0205), (-.058, .0225), (-.018, .0225), (-.004, .0175), (.118, .0175), (.138, .0265),
                        (.190, .0265), (.194, .0245)], "gunmetal", z=.152)
         for y0, y1, r in ((-.08, .21, .0145), (.140, .21, .0225), (-.08, -.020, .0185)):
@@ -404,7 +410,7 @@ def rifle():
         cut(ring, cyl(-.02, .09, .145, .0185, "dark"))
         lathe([(0, .006), (.010, .0065), (.012, .005)], "gunmetal", x=.021, z=.147, n=20, axis="X", y=.030)
     if VARIANT != "cqb":
-        ANCHORS["sight"] = (0, .000, .152 if VARIANT == "marksman" else .145)
+        ANCHORS["sight"] = ANCHORS["optic"] = (0, .000, .152 if VARIANT == "marksman" else .145)
     trigger()
     # stock
     if VARIANT == "cqb":                                                             # no stock: just an end cap and sling loop
@@ -451,7 +457,7 @@ def rifle():
     screws([(-.078, .072), (-.020, .064), (.112, .064)], .0190)
     for s in (-1, 1):
         box(-.070, -.018, .092, .0945, .0008, "red", x=s * .0192, bevel=.0002)
-    ANCHORS.update(muzzle=(0, .490 + d, z), foregrip=(0, .250 + f, .035), mag=(0, .140, -.085) if not d else (0, .100, -.060), eject=(.022, .052, .089))
+    ANCHORS.update(rack=(.030, .074, .089), muzzle=(0, .490 + d, z), foregrip=(0, .250 + f, .035), mag=(0, .140, -.085) if not d else (0, .100, -.060), eject=(.022, .052, .089))
 
 
 def crossbow():
@@ -475,7 +481,7 @@ def crossbow():
     if VARIANT == "tactical":
         reflex(-.058, .129)
     else:
-        sight(-.066, -.044, .129)
+        sight(-.066, .348, .129, front_base=.109)
     prof([(.318, .062), (.356, .066), (.362, .080), (.362, .104), (.350, .110), (.318, .106)], .060, "gunmetal", bevel=.005,
          segments=3)
     # swept steel limbs, built as a chain of tapering blocks
@@ -700,6 +706,14 @@ for mod in list(gun.modifiers):
     break
 tris = len(gun.data.polygons)
 dims = [round(d, 3) for d in gun.dimensions]
+
+# Aiming down the sights only works if nothing is in the way.
+eye_line = Vector(ANCHORS["sight"])
+for back in (.12, .25, .40):
+    hit, where, _, _ = gun.ray_cast(eye_line - Vector((0, back, 0)), Vector((0, 1, 0)))
+    if hit:
+        print(f"BLOCKED {NAME}: the sight line hits the gun at {tuple(round(c, 4) for c in where)}")
+        sys.exit(1)
 
 
 # ---------------------------------------------------------------- preview

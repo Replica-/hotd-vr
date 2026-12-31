@@ -1,7 +1,8 @@
 param(
     [string]$GameDir = "D:\SteamLibrary\steamapps\common\THE HOUSE OF THE DEAD Remake",
     [string]$RunDir = "$PSScriptRoot\build\testrun",
-    [int]$Seconds = 170
+    [int]$Seconds = 200,
+    [string[]]$Parts = @("looks", "controls", "realistic", "menu")
 )
 # Headless test: no window, no sound, no headset, no Steam, no saving. The installed game is only read.
 $ErrorActionPreference = "Stop"
@@ -25,10 +26,30 @@ $mine = "$RunDir\BepInEx\plugins\HotdVrPlus"
 New-Item -ItemType Directory -Force "$mine\weapons", $out | Out-Null
 Copy-Item "$PSScriptRoot\build\HotdVrPlus\HotdVrPlus.dll", "$PSScriptRoot\build\HotdVrPlus.Test\HotdVrPlus.Test.dll" $mine
 Copy-Item "$PSScriptRoot\build\weapons\*" "$mine\weapons" -Include *.hvm, *_base.png, *_mrao.png, *_normal.png
-Get-ChildItem $out -File | Where-Object { $_.Name -match '^(result\.txt|player\.log|(game|eye)_.*\.png)$' } | Remove-Item
+Get-ChildItem $out -File | Where-Object { $_.Name -match '^(result\.txt|player\.log|(game|eye|ads|clip|menu)_.*\.png)$' } | Remove-Item
+foreach ($part in $Parts) { if (Test-Path "$out\$part") { Remove-Item "$out\$part" -Recurse } }
 
-$env:HOTD_TEST_OUT = $out
 $env:XR_RUNTIME_JSON = "$out\no-headset.json"   # does not exist, so no VR software is started
-$p = Start-Process "$RunDir\$exe" "-batchmode -logFile `"$out\player.log`"" -WorkingDirectory $RunDir -PassThru -WindowStyle Hidden
-if (-not $p.WaitForExit($Seconds * 1000)) { $p.Kill(); "killed after $Seconds s" }
-if (Test-Path "$out\result.txt") { Get-Content "$out\result.txt" } else { "no result written" }
+$runs = [ordered]@{}
+foreach ($part in $Parts) {
+    # One at a time: a second copy of the game hangs at startup while another is running.
+    foreach ($p in $runs.Values) { if (-not $p.WaitForExit(($Seconds + 30) * 1000)) { $p.Kill() } }
+    New-Item -ItemType Directory -Force "$out\$part" | Out-Null
+    $env:HOTD_TEST_ONLY = $part
+    $env:HOTD_TEST_OUT = "$out\$part"
+    $runs[$part] = Start-Process "$RunDir\$exe" "-batchmode -logFile `"$out\$part\player.log`"" -WorkingDirectory $RunDir -PassThru -WindowStyle Hidden
+}
+$bad = 0
+foreach ($part in $Parts) {
+    $p = $runs[$part]
+    # The test ends itself after 200 s; this is for a game that hangs.
+    $left = [int]($Seconds + 30 - ((Get-Date) - $p.StartTime).TotalSeconds)
+    if (-not $p.WaitForExit([Math]::Max($left, 1) * 1000)) { $p.Kill(); "killed $part" }
+    "== $part"
+    if (Test-Path "$out\$part\result.txt") {
+        $lines = Get-Content "$out\$part\result.txt"
+        $lines | Where-Object { $_ -match '^(PASS|FAIL|DONE)' }
+        if (-not ($lines -match '^DONE failures=0')) { $bad++ }
+    } else { $bad++; "no result written" }
+}
+exit $bad

@@ -27,6 +27,10 @@ namespace HotdVrPlus.Test
         private static readonly Dictionary<bool, HandState> hands = new Dictionary<bool, HandState> { [true] = default, [false] = default };
         private static readonly List<(bool left, float strength, float seconds)> pulses = new List<(bool, float, float)>();
         private static Ray? lastShot;
+        private static readonly Vector3[] noEyes = new Vector3[0];
+        private static Func<Vector3[]> eyes = () => noEyes;
+        private static readonly string Only = Environment.GetEnvironmentVariable("HOTD_TEST_ONLY");
+        private static bool Part(string name) => string.IsNullOrEmpty(Only) || Only == name;
         private Transform right, left;
 
         private void Awake()
@@ -37,6 +41,12 @@ namespace HotdVrPlus.Test
             Application.runInBackground = true;
             HandInput.Read = isLeft => hands[isLeft];
             HandInput.Pulse = (isLeft, s, t) => pulses.Add((isLeft, s, t));
+            HandInput.Present = () => true;
+            HandInput.Eyes = () => eyes();
+            HandInput.Head = () => HD_PlayerCamera.GetCamera() != null ? HD_PlayerCamera.GetCamera().transform : null;
+            var config = Plugin.Reloading.ConfigFile;
+            config.SaveOnConfigSet = false;
+            foreach (var key in config.Keys) config[key].BoxedValue = config[key].DefaultValue;
             StartCoroutine(Guard(Run()));
             StartCoroutine(Watchdog());
         }
@@ -70,6 +80,10 @@ namespace HotdVrPlus.Test
                 __instance.getCoreSystem(out var core);
                 core.setOutput(FMOD.OUTPUTTYPE.NOSOUND);
             }
+            // Zombies hit whenever they like, which shakes the camera and refills the gun. Only planned hits count.
+            public static bool AllowHits;
+            [HarmonyPatch(typeof(HD_PlayerHealth), "TakeDamage", typeof(HD_Attack), typeof(int), typeof(bool)), HarmonyPrefix]
+            static bool NoStrayHits() => AllowHits;
             [HarmonyPatch(typeof(HD_RaycastWeapon), "handleFiring"), HarmonyPrefix] static void Shot(Ray _aim) => lastShot = _aim;
         }
 
@@ -91,7 +105,7 @@ namespace HotdVrPlus.Test
 
         private IEnumerator Watchdog()
         {
-            yield return new WaitForSecondsRealtime(150);
+            yield return new WaitForSecondsRealtime(200);
             failures++;
             Finish("timed out");
         }
@@ -147,8 +161,16 @@ namespace HotdVrPlus.Test
 
         private static IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
 
-        private static void Set(bool isLeft, float trigger = 0, float grip = 0, float x = 0, float y = 0) =>
-            hands[isLeft] = new HandState { Trigger = trigger, Grip = grip, Stick = new Vector2(x, y) };
+        private static void Set(bool isLeft, float trigger = 0, float grip = 0, float x = 0, float y = 0, bool lower = false, bool upper = false) =>
+            hands[isLeft] = new HandState { Trigger = trigger, Grip = grip, Stick = new Vector2(x, y), Lower = lower, Upper = upper };
+
+        /// <summary>Presses something on one hand for a few frames and lets go, holding a pose all the while.</summary>
+        private static IEnumerator Press(Action pose, bool isLeft, float trigger = 0, float grip = 0, float x = 0, float y = 0, bool lower = false, bool upper = false)
+        {
+            Set(isLeft); pose(); yield return null; pose(); yield return null;
+            Set(isLeft, trigger, grip, x, y, lower, upper); pose(); yield return null; pose(); yield return null;
+            Set(isLeft); pose(); yield return null; pose(); yield return null;
+        }
 
         /// <summary>Poses the gun hand so that the gun points along dir. The mod's guns point along the hand's -up.</summary>
         private void Aim(Vector3 position, Vector3 dir)
@@ -237,6 +259,7 @@ namespace HotdVrPlus.Test
             var active = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
             Note($"     scene={active} loaded={MP_LevelLoader.Instance.LevelIsFullyLoaded} current={MP_LevelLoader.Instance.CurrentLevel}");
 
+            if (Only == "menu") { yield return new WaitForSecondsRealtime(2); yield return Menu("main menu"); Finish(""); }
             MP_LevelLoader.Instance.LoadGameplayLevel(0);
             yield return Until(() => !MP_LevelLoader.Instance.LevelIsFullyLoaded, 20, "level load started");
             float end = Time.realtimeSinceStartup + 50, said = 0;
@@ -260,6 +283,154 @@ namespace HotdVrPlus.Test
             HD_SaveDataHandler.PlayerPersistentData.UnlockAllWeapons();   // memory only: saving is blocked
         }
 
+        /// <summary>Opens the VR tab like a player would, changes something, and takes a picture.</summary>
+        private static IEnumerator Menu(string where)
+        {
+            var options = Resources.FindObjectsOfTypeAll<HD_OptionsMenu>().First(m => m.gameObject.scene.IsValid() && m.NavigationManager != null);
+            options.Open();
+            yield return new WaitForSecondsRealtime(1);
+            var tab = options.GetComponentsInChildren<MP_Button>(true).FirstOrDefault(b => b.name == "btn_VrPlus");
+            Check($"VR tab in the {where}", tab != null && tab.isActiveAndEnabled);
+            if (tab == null) yield break;
+            PictureUi(options, "menu_controls_tab.png");
+            tab.Select();
+            UnityEngine.EventSystems.ExecuteEvents.Execute(tab.gameObject,
+                new UnityEngine.EventSystems.BaseEventData(UnityEngine.EventSystems.EventSystem.current), UnityEngine.EventSystems.ExecuteEvents.submitHandler);
+            yield return new WaitForSecondsRealtime(1);
+            var page = options.ChildMenus.First(m => m.name == "group_VrPlusOptions");
+            var rows = page.GetComponentsInChildren<MP_DropdownTMPro>();
+            Check("VR page opens alone", page.State == MP_Menu.MenuState.Open && rows.Length > 25
+                && options.ChildMenus.All(m => m == page || m.State == MP_Menu.MenuState.Closed), $"{rows.Length} rows");
+            var raised = options.GetComponentInChildren<TabStrip>();
+            Check("VR tab is the highlighted one", raised != null && tab.transform.Find("txt_TopLabel").gameObject.activeSelf
+                && options.GetComponentsInChildren<Transform>(true).Count(t => t.name == "txt_TopLabel" && t.gameObject.activeSelf) == 1);
+            var top = rows.First();
+            var selected = UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject;
+            Check("controller lands on the first row", selected == top.gameObject, selected != null ? selected.name : "nothing");
+            Check("moves down the rows", top.FindSelectableOnDown() == rows[1] && rows[1].FindSelectableOnUp() == top);
+
+            top.value = 1;
+            Check("menu sets the reload style", Plugin.Reloading.Value == ReloadMode.Realistic);
+            rows.First(r => r.name == "drdw_Fire").value = (int)VrButton.GunGrip;
+            Check("menu changes a button", Bindings.Get(VrAction.Fire) == VrButton.GunGrip);
+            rows.First(r => r.name == "drdw_Flashlight").value = (int)VrButton.GunGrip;
+            Check("a taken button swaps", Bindings.Get(VrAction.Flashlight) == VrButton.GunGrip && Bindings.Get(VrAction.Fire) == VrButton.OtherLowerButton
+                && rows.First(r => r.name == "drdw_Fire").value == (int)VrButton.OtherLowerButton);
+            PictureUi(options, $"menu_{where.Replace(' ', '_')}.png");
+            top.Show();
+            yield return new WaitForSecondsRealtime(0.4f);
+            Check("a row opens its choices", top.IsShowing);
+            top.Hide();
+            yield return new WaitForSecondsRealtime(0.3f);
+            rows.Last().value = 1;
+            Check("menu resets the buttons", Bindings.Get(VrAction.Fire) == VrButton.GunTrigger && Bindings.Get(VrAction.Flashlight) == VrButton.OtherLowerButton);
+            top.value = 0;
+        }
+
+        private static void PictureUi(Component inside, string file)
+        {
+            var canvas = inside.GetComponentInParent<Canvas>().rootCanvas;
+            var go = new GameObject("UnityVRCamera");
+            var cam = go.AddComponent<Camera>();
+            var rt = new RenderTexture(1600, 900, 24);
+            go.transform.position = new Vector3(0, 5000, 0);
+            cam.targetTexture = rt; cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = Color.black; cam.farClipPlane = 50;
+            var (mode, world, distance) = (canvas.renderMode, canvas.worldCamera, canvas.planeDistance);
+            canvas.renderMode = RenderMode.ScreenSpaceCamera; canvas.worldCamera = cam; canvas.planeDistance = 5;
+            Canvas.ForceUpdateCanvases();
+            for (int i = 0; i < 3; i++) cam.Render();
+            RenderTexture.active = rt;
+            var tex = new Texture2D(1600, 900, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, 1600, 900), 0, 0); tex.Apply();
+            RenderTexture.active = null;
+            File.WriteAllBytes(Path.Combine(outDir, file), tex.EncodeToPNG());
+            canvas.renderMode = mode; canvas.worldCamera = world; canvas.planeDistance = distance;
+            Destroy(go); Destroy(rt); Destroy(tex);
+        }
+
+        /// <summary>Shoots with the trigger until the gun is empty or a time limit passes.</summary>
+        private static IEnumerator EmptyWithTrigger(HD_Weapon w, int leave, Action pose)
+        {
+            float until = Time.time + 20;
+            while (w.Ammo > leave && Time.time < until)
+            {
+                while (!w.IsReady && Time.time < until) { pose(); yield return null; }
+                yield return Press(pose, false, trigger: 1);
+            }
+        }
+
+        private IEnumerator Realistic(WeaponRig rig, WeaponType type, bool withButton, Action level, Transform head)
+        {
+            var holder = HD_Player.Player1.WeaponHolder;
+            holder.SelectWeapon(type);
+            for (int i = 0; i < 10; i++) { level(); yield return null; }
+            var w = holder.CurrentWeapon;
+            yield return Until(() => { level(); return w.IsReady && !w.IsReloading; }, 8, type + " ready");
+            w.Reload(true); rig.Clips.Reset(type);
+            var clips = rig.Clips;
+            Vector3 waist() => head.position - Vector3.up * 0.6f + head.right * -0.2f;
+            Action pose = level;
+
+            yield return Fire(HD_Player.Player1, w, 2, level);
+            int had = w.Ammo;
+            HD_Player.Player1.HandleReloading();
+            Check($"{type}: the old reload does nothing", w.Ammo == had && !w.IsReloading);
+            yield return Press(level, false, lower: true);
+            Check($"{type}: button ejects the clip, one round stays", !clips.ClipIn(type) && w.Ammo == 1 && !rig.Model.Part("mag").gameObject.activeSelf, $"{had} -> {w.Ammo}");
+            yield return EmptyWithTrigger(w, 0, level);
+            Check($"{type}: last round fires and leaves it to be cocked", w.Ammo == 0 && clips.NeedsCocking(type));
+            var health = HD_Player.Player1.GetComponentInChildren<HD_PlayerHealth>();
+            int lives = health.HealthCurrent;
+            Isolation.AllowHits = true;
+            health.TakeDamage((HD_Attack)null);
+            Isolation.AllowHits = false;
+            Check($"{type}: being hit does not refill it", w.Ammo == 0, $"lives {lives} -> {health.HealthCurrent}");
+            yield return new WaitForSeconds(1.5f);
+            Check($"{type}: does not refill itself", w.Ammo == 0);
+
+            pose = () => { level(); left.position = waist(); };
+            pose(); yield return null; Set(true, grip: 1); pose(); yield return null; pose(); yield return null;
+            Check($"{type}: new clip from the waist", clips.HoldingClip && w.Ammo == 0);
+            Set(true); pose(); yield return null; pose(); yield return null;
+            Check($"{type}: letting go drops it", !clips.HoldingClip && !clips.ClipIn(type));
+            Set(true, grip: 1); pose(); yield return null; pose(); yield return null;
+            for (int i = 0; i <= 20; i++)
+            {
+                level();
+                Vector3 well = rig.transform.TransformPoint(rig.Model.Pivots["mag"]);
+                left.position = Vector3.Lerp(waist(), well - Vector3.up * 0.05f, i / 20f);
+                if (i == 14) Shoot(head.position, head.position + head.forward - Vector3.up * 0.35f, $"clip_{type}.png", 80);
+                yield return null;
+            }
+            Check($"{type}: pushing it in loads the gun", clips.ClipIn(type) && w.Ammo == w.MagazineSize && !clips.HoldingClip, $"{w.Ammo}/{w.MagazineSize}");
+            Set(true); level(); yield return null;
+            int full = w.Ammo;
+            yield return Press(level, false, trigger: 1);
+            Check($"{type}: will not fire until cocked", w.Ammo == full && clips.Blocks(w));
+
+            if (withButton) yield return Press(level, false, upper: true);
+            else
+            {
+                Vector3 rack() => rig.transform.TransformPoint(rig.Model.Anchor("rack"));
+                Action at = () => { level(); left.position = rack(); };
+                at(); yield return null; Set(true, grip: 1); at(); yield return null; at(); yield return null;
+                bool took = clips.PullingSlide;
+                for (int i = 0; i < 10; i++) { level(); left.position = rack() - rig.transform.forward * 0.004f * i; yield return null; }
+                Check($"{type}: slide can be pulled by hand", took && clips.SlidePull > 0.9f, $"{clips.SlidePull:0.00}");
+                Set(true); level(); yield return null;
+            }
+            yield return Press(level, false, trigger: 1);
+            Check($"{type}: cocked and firing again", w.Ammo < full && !clips.Blocks(w), $"{full} -> {w.Ammo}");
+
+            // With a round still in the chamber there is no need to cock it.
+            yield return Press(level, false, lower: true);
+            pose = () => { level(); left.position = waist(); };
+            pose(); yield return null; Set(true, grip: 1); pose(); yield return null; pose(); yield return null;
+            for (int i = 0; i < 5; i++) { level(); left.position = rig.transform.TransformPoint(rig.Model.Pivots["mag"]) - Vector3.up * 0.04f; yield return null; }
+            Set(true); level(); yield return null;
+            Check($"{type}: no cocking when a round was left", w.Ammo == w.MagazineSize && !clips.Blocks(w));
+        }
+
         private IEnumerator Controls(WeaponRig rig)
         {
             var player = HD_Player.Player1;
@@ -270,38 +441,56 @@ namespace HotdVrPlus.Test
             Func<Vector3> grip = () => head.position + flat * 0.40f - Vector3.up * 0.18f + side * 0.12f;
             Action level = () => { Aim(grip(), flat); left.position = grip() - side * 0.5f; };
 
-            File.WriteAllLines(Path.Combine(outDir, "materials.txt"), Resources.FindObjectsOfTypeAll<Material>()
-                .Where(m => m.shader != null)
-                .GroupBy(m => $"{m.shader.name} | id={(m.HasProperty("_MaterialID") ? m.GetFloat("_MaterialID") : -1)} | {string.Join(" ", m.shaderKeywords)}")
-                .OrderByDescending(g => g.Count()).Select(g => $"{g.Count()}x {g.Key} | e.g. {g.First().name}").ToArray());
-            var dump = new List<string>();
-            foreach (var o in new[] { "BaseShaders/sh_amp_Base_Opaque", "BaseShaders/sh_Base_Opaque" })
-                foreach (var m in Resources.FindObjectsOfTypeAll<Material>().Where(m => m.shader != null && m.shader.name == o).OrderBy(m => m.shaderKeywords.Length).Take(3))
-                {
-                    dump.Add($"== {m.name} | {m.shader.name} | {string.Join(" ", m.shaderKeywords)}");
-                    for (int i = 0; i < m.shader.GetPropertyCount(); i++)
-                    {
-                        string p = m.shader.GetPropertyName(i);
-                        var kind = m.shader.GetPropertyType(i);
-                        string v = kind == UnityEngine.Rendering.ShaderPropertyType.Texture ? (m.GetTexture(p) != null ? m.GetTexture(p).name : "none")
-                            : kind == UnityEngine.Rendering.ShaderPropertyType.Color ? m.GetColor(p).ToString()
-                            : kind == UnityEngine.Rendering.ShaderPropertyType.Vector ? m.GetVector(p).ToString() : m.GetFloat(p).ToString();
-                        dump.Add($"  {p} [{m.shader.GetPropertyDescription(i)}] {kind} = {v}");
-                    }
-                }
-            File.WriteAllLines(Path.Combine(outDir, "shader.txt"), dump.ToArray());
             var gunMaterial = rig.Model.Root.GetComponentInChildren<MeshRenderer>().sharedMaterial;
             Check("guns have the full material", rig.Model.HasFullMaterial, gunMaterial.shader.name + ": " + string.Join(" ", gunMaterial.shaderKeywords));
-            // --- looks, one picture per weapon
-            foreach (WeaponType type in Enum.GetValues(typeof(WeaponType)))
+            // --- looks and sights, two pictures per version
+            if (Part("looks")) foreach (WeaponType type in Enum.GetValues(typeof(WeaponType)))
             {
                 holder.SelectWeapon(type);
                 for (int i = 0; i < 8; i++) { level(); yield return null; }
-                Check($"shows {type}", rig.Shown == type && rig.Model.Root.activeInHierarchy);
-                Vector3 mid = right.position + flat * 0.09f + Vector3.up * 0.04f;
-                Shoot(mid - side * 0.62f + flat * 0.32f + Vector3.up * 0.22f, mid, $"game_{type}.png", 50);
-                Shoot(head.position, head.position + flat * 2f - Vector3.up * 0.25f, $"eye_{type}.png", 75);
+                foreach (var version in WeaponRig.Versions[type])
+                {
+                    Plugin.Version[type].Value = version;
+                    // The level can take control for a moment, and then the sights are off.
+                    if (!WeaponRig.InPlay) yield return Until(() => { level(); return WeaponRig.InPlay; }, 30, "control back");
+                    for (int i = 0; i < 8; i++) { level(); yield return null; }
+                    string name = type + "_" + version;
+                    Check($"shows {name}", rig.Shown == type && rig.Model.Root.activeInHierarchy
+                        && rig.Model.Root.name.EndsWith(version == "standard" ? type.ToString().ToLowerInvariant() : version), rig.Model.Root.name);
+                    Vector3 mid = right.position + flat * 0.09f + Vector3.up * 0.04f;
+                    Shoot(mid - side * 0.62f + flat * 0.32f + Vector3.up * 0.22f, mid, $"game_{name}.png", 50);
+
+                    // --- aiming down the sights
+                    bool already = rig.Sighted;
+                    Vector3 sight = rig.Model.Anchor("sight");
+                    eyes = () => new[] { rig.transform.TransformPoint(sight + new Vector3(-0.064f, 0, -0.26f)), rig.transform.TransformPoint(sight + new Vector3(0, 0, -0.26f)) };
+                    for (int i = 0; i < 3; i++) { level(); yield return null; }
+                    Vector3 line = rig.transform.TransformPoint(sight), to = rig.SightPoint - line;
+                    float off = Vector3.Cross(rig.AimRay.direction, rig.SightPoint - rig.AimRay.origin).magnitude;
+                    float straight = Vector3.Cross(rig.transform.forward, rig.SightPoint - rig.AimRay.origin).magnitude;
+                    bool optic = rig.Model.Anchors.ContainsKey("optic"), dot = rig.transform.Find("LaserDot").gameObject.activeSelf;
+                    Check($"sights of {name}", !already &&rig.Sighted && Vector3.Angle(to, rig.transform.forward) < 0.05f && off < 0.002f && dot == optic,
+                        $"sighted={rig.Sighted}, playing={WeaponRig.InPlay}, hits {off * 1000:0.0} mm from the sight point, {straight * 1000:0} mm without; {(optic ? "aiming dot" : "iron")} at {to.magnitude:0.0} m");
+                    Shoot(eyes()[1], eyes()[1] + rig.transform.forward, $"ads_{name}.png", 45);
+                    eyes = () => noEyes;
+                    level(); yield return null;
+                    if (rig.Sighted) Check($"{name} lowers again", false);
+                }
+                Plugin.Version[type].Value = "standard";
+                level(); yield return null;
             }
+
+            if (Part("realistic"))
+            {
+                Plugin.Reloading.Value = ReloadMode.Realistic;
+                yield return Realistic(rig, WeaponType.Pistol, false, level, head);
+                yield return Realistic(rig, WeaponType.AssaultRifle, true, level, head);
+                holder.SelectWeapon(WeaponType.GrenadeLauncher);
+                for (int i = 0; i < 5; i++) { level(); yield return null; }
+                Check("guns without a clip keep the arcade reload", !rig.Clips.Handles(holder.CurrentWeapon));
+                Plugin.Reloading.Value = ReloadMode.Arcade;
+            }
+            if (!Part("controls")) yield break;
 
             // --- aim
             holder.SelectWeapon(WeaponType.Pistol);
@@ -323,41 +512,69 @@ namespace HotdVrPlus.Test
             Check("recoil does not move the aim", Vector3.Angle(aimBefore, rig.AimRay.direction) < 0.3f);
 
             // --- steadiness: the same shaky hand, raw and smoothed; then a fast swing
-            float raw = 0, smooth = 0;
+            // The game sways the camera, and the hands with it, so take the hand off the camera to see only the shake.
+            var body = right.parent;
+            right.SetParent(null, true);
             var rng = new System.Random(1);
+            var rawDirs = new List<Vector3>(); var gunDirs = new List<Vector3>();
+            float shakeStart = Time.unscaledTime;
             for (int i = 0; i < 90; i++)
             {
                 var shake = Quaternion.Euler((float)rng.NextDouble() * .6f - .3f, (float)rng.NextDouble() * .6f - .3f, 0);
-                Aim(grip(), shake * flat); yield return null;
+                Aim(grip(), Quaternion.LookRotation(flat) * shake * Vector3.forward); yield return null;
                 if (i < 15) continue;
-                raw += Vector3.Angle(-right.up, flat); smooth += Vector3.Angle(rig.AimRay.direction, flat);
+                rawDirs.Add(-right.up); gunDirs.Add(rig.AimRay.direction);
             }
-            Check("hand shake reduced", smooth < raw * 0.75f, $"{raw / 75:0.000} -> {smooth / 75:0.000} deg");
+            right.SetParent(body, true);
+            float fps = 90 / (Time.unscaledTime - shakeStart);
+            Func<List<Vector3>, Vector3> mean = d => d.Aggregate(Vector3.zero, (s, v) => s + v).normalized;
+            Vector3 rawMean = mean(rawDirs), gunMean = mean(gunDirs);
+            float raw = rawDirs.Average(d => Vector3.Angle(d, rawMean)), smooth = gunDirs.Average(d => Vector3.Angle(d, gunMean));
+            Check("hand shake reduced", smooth < raw * 0.75f,
+                $"{raw:0.000} -> {smooth:0.000} deg at {fps:0} fps; average {Vector3.Angle(rawMean, flat):0.000} deg off");
             Vector3 turned = Quaternion.Euler(0, 40, 0) * flat;
             float t0 = Time.unscaledTime;
             do { Aim(grip(), turned); yield return null; }
             while (Vector3.Angle(rig.AimRay.direction, turned) > 2f && Time.unscaledTime - t0 < 1f);
             Check("fast swing keeps up", Time.unscaledTime - t0 < 0.08f, $"{(Time.unscaledTime - t0) * 1000:0} ms to within 2 deg");
 
-            // --- reload by pointing down
-            yield return Fire(player, pistol, 2, level);
+            // --- buttons
+            yield return Fire(player, pistol, 1, level);
             int spent = pistol.Ammo;
-            float until = Time.time + 0.5f;
-            while (Time.time < until) { Aim(grip(), Down(40, flat)); yield return null; }
-            Check("aiming low does not reload", pistol.Ammo == spent && !pistol.IsReloading, $"{pistol.Ammo}/{pistol.MagazineSize}");
-            until = Time.time + 2.5f;
-            while (Time.time < until && pistol.Ammo < pistol.MagazineSize) { Aim(grip(), Down(75, flat)); yield return null; }
-            Check("pointing at the floor reloads", pistol.Ammo == pistol.MagazineSize, $"{spent} -> {pistol.Ammo}");
+            yield return Until(() => { level(); return pistol.IsReady; }, 5, "pistol ready");
+            yield return Press(level, false, trigger: 1);
+            Check("one pull, one shot", pistol.Ammo == spent - 1, $"{spent} -> {pistol.Ammo}");
 
-            // --- reload with the other hand
-            yield return Fire(player, pistol, 2, level);
+            // --- arcade reload
             spent = pistol.Ammo;
-            level(); left.position = rig.transform.TransformPoint(rig.Model.Anchor("mag")); Set(true, grip: 0); yield return null;
-            Set(true, grip: 1);
-            until = Time.time + 2.5f;
-            while (Time.time < until && pistol.Ammo < pistol.MagazineSize) { Aim(grip(), flat); yield return null; }
-            Check("hand to magazine reloads", pistol.Ammo == pistol.MagazineSize, $"{spent} -> {pistol.Ammo}");
-            Set(true); yield return null;
+            Action away = () => Aim(grip(), Down(75, flat));
+            yield return Press(level, false, lower: true);
+            Check("arcade: button on screen does nothing", pistol.Ammo == spent && !pistol.IsReloading);
+            for (int i = 0; i < 20; i++) { away(); yield return null; }
+            Check("arcade: off screen alone does nothing", pistol.Ammo == spent && !pistol.IsReloading);
+            yield return Press(away, false, lower: true);
+            yield return Until(() => { away(); return pistol.Ammo == pistol.MagazineSize; }, 3, "arcade reload");
+            Check("arcade: off screen and button reloads", true, $"{spent} -> {pistol.Ammo}");
+            Bindings.Set(VrAction.Reload, VrButton.GunTrigger);
+            for (int i = 0; i < 20; i++) { level(); yield return null; }
+            yield return Press(level, false, trigger: 1);
+            spent = pistol.Ammo;
+            for (int i = 0; i < 20; i++) { away(); yield return null; }
+            lastShot = null;
+            yield return Press(away, false, trigger: 1);
+            yield return Until(() => { away(); return pistol.Ammo == pistol.MagazineSize; }, 3, "reload on the trigger");
+            Check("arcade: trigger can do both", spent == pistol.MagazineSize - 1 && lastShot == null);
+            Bindings.ResetAll();
+
+            // --- changing buttons
+            for (int i = 0; i < 20; i++) { level(); yield return null; }
+            Bindings.Set(VrAction.Fire, VrButton.GunGrip);
+            spent = pistol.Ammo;
+            yield return Press(level, false, trigger: 1);
+            bool old = pistol.Ammo != spent;
+            yield return Press(level, false, grip: 1);
+            Check("changed fire button", !old && pistol.Ammo == spent - 1);
+            Bindings.ResetAll();
 
             // --- two hands
             holder.SelectWeapon(WeaponType.AssaultRifle);
@@ -390,6 +607,19 @@ namespace HotdVrPlus.Test
             Set(false, x: -1f); yield return Frames(3);
             Check("stick left: previous weapon", holder.CurrentWeaponType == before);
             Set(false); yield return Frames(2);
+
+            Set(false, y: 1f); yield return Frames(3);
+            Check("stick up: next version", rig.Model.Root.name.EndsWith("cqb"), rig.Model.Root.name);
+            Set(false); yield return Frames(2);
+            Plugin.Version[before].Value = "standard";
+
+            // --- pause, and the options inside the pause menu
+            Set(true, upper: true); yield return Frames(2);
+            Set(true); yield return new WaitForSecondsRealtime(1.5f);
+            Check("pause button", MegaPixel.ApplicationManagement.MP_ApplicationManager.IsPaused);
+            yield return Menu("pause menu");
+            HD_GameManager.Resume();
+            yield return new WaitForSecondsRealtime(1);
 
             // --- each weapon feels different
             var felt = new HashSet<string>();

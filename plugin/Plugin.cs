@@ -20,12 +20,12 @@ namespace HotdVrPlus
         public static ManualLogSource Log;
         public static string ModelDir;
 
-        public static ConfigEntry<bool> CustomModels, TiltReload, HandReload, StickSwitch, TwoHanded, HapticsOn;
-        public static ConfigEntry<bool> SightAim, StickVersion;
+        public static ConfigEntry<bool> CustomModels, TwoHanded, SightAim, HapticsOn;
         public static readonly System.Collections.Generic.Dictionary<WeaponType, ConfigEntry<string>> Version =
             new System.Collections.Generic.Dictionary<WeaponType, ConfigEntry<string>>();
-        public static ConfigEntry<float> GripAngle, Smoothing, TiltAngle, RecoilAmount, MuzzleFlashDistance;
+        public static ConfigEntry<float> GripAngle, Smoothing, OffScreenAngle, WaistDrop, RecoilAmount, MuzzleFlashDistance;
         public static ConfigEntry<LaserMode> Laser;
+        public static ConfigEntry<ReloadMode> Reloading;
 
         private void Awake()
         {
@@ -42,16 +42,18 @@ namespace HotdVrPlus
             Smoothing = Config.Bind("Aiming", "Smoothing", 0.4f, new ConfigDescription(
                 "Steadies small hand shake. 0 is raw tracking, 1 is heaviest. Fast movements are never slowed.",
                 new AcceptableValueRange<float>(0f, 1f)));
-            TwoHanded = Config.Bind("Aiming", "TwoHanded", true, "Squeeze the other hand's grip button at the foregrip to steady the gun with both hands.");
+            TwoHanded = Config.Bind("Aiming", "TwoHanded", true, "Grab the foregrip with the other hand to steady the gun with both hands.");
             SightAim = Config.Bind("Aiming", "AimDownSights", true,
                 "Raise the gun to your eye and shots land exactly where the sights point. The laser hides and the gun is steadier.");
             Laser = Config.Bind("Aiming", "Laser", LaserMode.Dot, "Off, Dot (a red dot where the shot will land) or Beam.");
-            TiltReload = Config.Bind("Reload", "TiltDown", true, "Point the gun at the floor to reload.");
-            TiltAngle = Config.Bind("Reload", "TiltDownAngle", 60f, new ConfigDescription(
-                "How far below level the gun must point to reload, in degrees.", new AcceptableValueRange<float>(35f, 85f)));
-            HandReload = Config.Bind("Reload", "HandToMagazine", true, "Bring the other hand to the magazine and squeeze its grip button to reload.");
-            StickSwitch = Config.Bind("Controls", "StickSwitchesWeapon", true, "Flick the gun hand's stick left or right to change weapon.");
-            StickVersion = Config.Bind("Controls", "StickChangesVersion", true, "Flick the gun hand's stick up or down to change the version of the gun you hold.");
+            Reloading = Config.Bind("Reload", "Style", ReloadMode.Arcade,
+                "Arcade: point the gun off screen and press the reload button. "
+                + "Realistic: eject the clip, take a new one from your waist, push it in, and cock the gun if it ran dry. Guns without a clip always use Arcade.");
+            OffScreenAngle = Config.Bind("Reload", "OffScreenAngle", 40f, new ConfigDescription(
+                "Arcade: how far away from where you look the gun must point, in degrees.", new AcceptableValueRange<float>(20f, 90f)));
+            WaistDrop = Config.Bind("Reload", "WaistDrop", 0.6f, new ConfigDescription(
+                "Realistic: how far below your head the clips are, in metres. Lower it when playing seated.", new AcceptableValueRange<float>(0.3f, 1f)));
+            Bindings.Bind(Config);
             HapticsOn = Config.Bind("Feel", "WeaponHaptics", true, "Different vibration for each weapon.");
             RecoilAmount = Config.Bind("Feel", "Recoil", 1f, new ConfigDescription(
                 "Visible kick of the gun. It never moves your aim.", new AcceptableValueRange<float>(0f, 2f)));

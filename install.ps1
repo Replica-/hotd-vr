@@ -6,7 +6,9 @@ param(
 $ErrorActionPreference = "Stop"
 if (Get-Process "The House of the Dead Remake" -ErrorAction SilentlyContinue) { throw "Close the game first." }
 $target = "$GameDir\BepInEx\plugins\HotdVrPlus"
-$files = @("HotdVrPlus.dll") + @("pistol", "assaultrifle", "crossbow", "grenadelauncher", "stakegun" | ForEach-Object {
+$models = "pistol", "pistol_compact", "pistol_hunter", "assaultrifle", "assaultrifle_cqb", "assaultrifle_marksman", "crossbow", "crossbow_scout", "crossbow_tactical",
+    "grenadelauncher", "grenadelauncher_sawnoff", "grenadelauncher_heavy", "stakegun", "stakegun_silver", "stakegun_industrial"
+$files = @("HotdVrPlus.dll") + @($models | ForEach-Object {
     "weapons\$_.hvm"; "weapons\${_}_base.png"; "weapons\${_}_mrao.png"; "weapons\${_}_normal.png" })
 if ($Uninstall) {
     foreach ($f in $files) { if (Test-Path "$target\$f") { Remove-Item "$target\$f" } }

@@ -11,9 +11,10 @@ namespace HotdVrPlus
     {
         public float Trigger, Grip;
         public Vector2 Stick;
+        public bool Lower, Upper, StickClick;   // A/X, B/Y and pressing the stick
     }
 
-    /// <summary>Everything read from, or sent to, the headset and controllers. The tests replace Read, Pulse and Eyes.</summary>
+    /// <summary>Everything read from, or sent to, the headset and controllers. The tests replace the delegates.</summary>
     public static class HandInput
     {
         public static Func<bool, HandState> Read = ReadDevice;
@@ -42,6 +43,12 @@ namespace HotdVrPlus
             return go != null ? go.transform : null;
         }
 
+        /// <summary>False without VR controllers; then the game keeps its normal controls.</summary>
+        public static Func<bool> Present = () =>
+            InputDevices.GetDeviceAtXRNode(XRNode.LeftHand).isValid || InputDevices.GetDeviceAtXRNode(XRNode.RightHand).isValid;
+
+        public static Func<Transform> Head = () => VRHandler.vrCamera != null ? VRHandler.vrCamera.transform : null;
+
         private static HandState ReadDevice(bool left)
         {
             var s = new HandState();
@@ -49,6 +56,9 @@ namespace HotdVrPlus
             if (!device.isValid) return s;
             device.TryGetFeatureValue(CommonUsages.trigger, out s.Trigger);
             device.TryGetFeatureValue(CommonUsages.primary2DAxis, out s.Stick);
+            device.TryGetFeatureValue(CommonUsages.primaryButton, out s.Lower);
+            device.TryGetFeatureValue(CommonUsages.secondaryButton, out s.Upper);
+            device.TryGetFeatureValue(CommonUsages.primary2DAxisClick, out s.StickClick);
             // Some controllers only have a grip button, not a grip axis.
             if (!device.TryGetFeatureValue(CommonUsages.grip, out s.Grip)
                 && device.TryGetFeatureValue(CommonUsages.gripButton, out bool pressed)) s.Grip = pressed ? 1f : 0f;

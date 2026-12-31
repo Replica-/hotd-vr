@@ -42,6 +42,7 @@ namespace HotdVrPlus
         public WeaponType Shown { get; private set; } = WeaponType.Pistol;
         public WeaponModel Model => models.TryGetValue(Shown, out var m) ? m : null;
         public bool TwoHandHeld { get; private set; }
+        public ClipReload Clips { get; private set; }
         public Ray AimRay { get; private set; }
         /// <summary>True while an eye is lined up behind the sights.</summary>
         public bool Sighted { get; private set; }
@@ -57,9 +58,9 @@ namespace HotdVrPlus
         private Material laserMaterial;
 
         private Quaternion settled = Quaternion.identity, previousSettled = Quaternion.identity;
-        private bool hasPose, offGripWas, stickArmed = true, tiltArmed = true;
+        private bool hasPose;
         private int filterFrame = -1;
-        private float twoHandBlend, tiltTime, kick, climb, slide, reloadTime = 1f, drumAngle, drumTarget;
+        private float twoHandBlend, kick, climb, slide, reloadTime = 1f, drumAngle, drumTarget;
         private bool wasReloading;
         private float nextMaterialTry;
 
@@ -72,6 +73,7 @@ namespace HotdVrPlus
 
         private void Init()
         {
+            Clips = new ClipReload(this);
             recoil = new GameObject("Recoil").transform;
             recoil.SetParent(transform, false);
             if (Plugin.CustomModels.Value)
@@ -106,6 +108,7 @@ namespace HotdVrPlus
 
         private void OnDestroy()
         {
+            Clips.Cancel();
             Application.onBeforeRender -= PlaceForRender;
             if (Instance == this) Instance = null;
         }
@@ -153,23 +156,9 @@ namespace HotdVrPlus
                     foreach (var m in models.Values) m.UseBasic();
             }
 
-            bool left = HandInput.GunIsLeft;
-            var gunHand = HandInput.Read(left);
-            var offHand = HandInput.Read(!left);
-            bool inPlay = InPlay;
-
-            UpdateOffHand(offHand, weapon, inPlay, left);
-            if (inPlay)
-            {
-                UpdateStick(gunHand.Stick);
-                UpdateTilt(weapon, gunHand.Trigger);
-            }
-            else
-            {
-                stickArmed = false;   // a held stick must return to centre after a menu before it switches weapon
-                tiltTime = 0;
-            }
-            Animate(weapon, gunHand.Trigger);
+            Bindings.Sample();
+            UpdateOffHand(weapon);
+            Animate(weapon, HandInput.Read(HandInput.GunIsLeft).Trigger);
         }
 
         private void LateUpdate()
@@ -198,17 +187,20 @@ namespace HotdVrPlus
 
         // ---------------------------------------------------------------- aim
 
-        private Quaternion HandRotation()
-        {
-            // The VR mod points guns along the hand's -up axis; GripAngle adjusts from there.
-            return transform.parent.rotation * Quaternion.Euler(90f - Plugin.GripAngle.Value, 0f, 0f);
-        }
+        /// <summary>How a gun, or a clip, sits in this hand. The VR mod points guns along the hand's -up axis.</summary>
+        public static Quaternion GunRotation(Transform hand) => hand.rotation * Quaternion.Euler(90f - Plugin.GripAngle.Value, 0f, 0f);
+
+        public bool HasPart(WeaponType type, string part) => models.TryGetValue(type, out var m) && m.Part(part) != null;
+
+        /// <summary>Metres from a point in the world to a point on the gun.</summary>
+        public float DistanceTo(string anchor, Vector3 point) =>
+            Vector3.Distance(point, transform.TransformPoint(Model.Anchor(anchor))) / transform.lossyScale.y;
 
         private void Place()
         {
             var hand = transform.parent;
             if (hand == null) return;
-            Quaternion target = HandRotation();
+            Quaternion target = GunRotation(hand);
 
             var off = HandInput.Hand(!HandInput.GunIsLeft);
             float dt = Time.unscaledDeltaTime;
@@ -290,55 +282,72 @@ namespace HotdVrPlus
 
         // ---------------------------------------------------------------- gestures
 
-        private void UpdateOffHand(HandState state, HD_Weapon weapon, bool inPlay, bool gunIsLeft)
+        /// <summary>Everything the buttons do while playing. Called from the game's own input update.</summary>
+        public void HandleButtons(HD_Player player, Func<bool> autoReloadDue)
         {
-            bool grip = offGripWas ? state.Grip > 0.35f : state.Grip > 0.6f;
-            bool pressed = grip && !offGripWas;
-            offGripWas = grip;
-            if (!grip) { TwoHandHeld = false; return; }
-            var off = HandInput.Hand(!gunIsLeft);
-            if (!pressed || off == null || Model == null) return;
+            var weapon = Current;
+            if (Bindings.Down(VrAction.Pause)) { HD_GameManager.Pause(); return; }
 
-            float toMag = Vector3.Distance(off.position, transform.TransformPoint(Model.Anchor("mag")));
-            float toFore = Vector3.Distance(off.position, transform.TransformPoint(Model.Anchor("foregrip")));
-            bool wantsReload = Plugin.HandReload.Value && inPlay && NeedsReload(weapon) && toMag < GrabRadius;
-            // Both can be in reach. The nearer one wins, except on the pistol where they overlap.
-            if (wantsReload && (toMag <= toFore || Shown == WeaponType.Pistol)) Reload();
-            else if (Plugin.TwoHanded.Value && toFore < GrabRadius)
+            bool offScreen = PointsOffScreen();
+            bool shared = Bindings.Get(VrAction.Reload) == Bindings.Get(VrAction.Fire);
+            bool clips = Clips.Handles(weapon);
+            // On a shared button, off screen means reload and on screen means fire.
+            bool mayFire = !shared || !offScreen;
+            if (Bindings.Down(VrAction.Reload) && (offScreen || (clips && !shared)))
             {
-                TwoHandHeld = true;
-                HandInput.Pulse(!gunIsLeft, 0.25f, 0.03f);
+                if (clips) Clips.Eject(weapon);
+                else if (NeedsReload(weapon)) Reload();
             }
+            else if (!clips && autoReloadDue()) player.HandleReloading();
+            if (clips && Bindings.Down(VrAction.ReleaseSlide)) Clips.ReleaseSlide(weapon);
+
+            bool shoot = player.HasAutoFire() ? Bindings.Held(VrAction.Fire) : Bindings.Down(VrAction.Fire);
+            if (shoot && mayFire) player.HandleShooting();
+            else player.HandleNotShooting();
+
+            if (Bindings.Down(VrAction.NextWeapon)) Switch(() => player.HandleWeaponSwitching(1));
+            else if (Bindings.Down(VrAction.PreviousWeapon)) Switch(() => player.HandleWeaponSwitching(-1));
+            else if (Bindings.Down(VrAction.NextVersion)) Switch(NextVersion);
+            else if (Bindings.Down(VrAction.SelectPistol)) Switch(() => player.HandleWeaponSelection(WeaponType.Pistol));
+            else if (Bindings.Down(VrAction.SelectAssaultRifle)) Switch(() => player.HandleWeaponSelection(WeaponType.AssaultRifle));
+            else if (Bindings.Down(VrAction.SelectCrossbow)) Switch(() => player.HandleWeaponSelection(WeaponType.Crossbow));
+            else if (Bindings.Down(VrAction.SelectGrenadeLauncher)) Switch(() => player.HandleWeaponSelection(WeaponType.GrenadeLauncher));
+            else if (Bindings.Down(VrAction.SelectStakeGun)) Switch(() => player.HandleWeaponSelection(WeaponType.StakeGun));
+            if (Bindings.Down(VrAction.Flashlight)) player.ToggleFlashlight();
         }
 
-        private void UpdateStick(Vector2 stick)
+        private static void Switch(Action how)
         {
-            float x = Mathf.Abs(stick.x), y = Mathf.Abs(stick.y);
-            if (x < 0.3f && y < 0.3f) { stickArmed = true; return; }
-            if (!stickArmed) return;
-            if (Plugin.StickSwitch.Value && x > 0.7f && x > y * 1.5f)
-                Player.HandleWeaponSwitching(stick.x > 0 ? 1 : -1);
-            else if (Plugin.StickVersion.Value && y > 0.7f && y > x * 1.5f && Model != null)
-            {
-                var all = Versions[Shown];
-                int next = Array.IndexOf(all, Plugin.Version[Shown].Value) + (stick.y > 0 ? 1 : -1);
-                Plugin.Version[Shown].Value = all[(next + all.Length) % all.Length];   // also saves the choice
-            }
-            else return;
-            stickArmed = false;
+            how();
             HandInput.Pulse(HandInput.GunIsLeft, 0.3f, 0.03f);
         }
 
-        private void UpdateTilt(HD_Weapon weapon, float trigger)
+        private void NextVersion()
         {
-            if (!Plugin.TiltReload.Value) return;
-            float down = -Mathf.Asin(Mathf.Clamp(transform.forward.y, -1f, 1f)) * Mathf.Rad2Deg;
-            if (down < Plugin.TiltAngle.Value - 15f) { tiltArmed = true; tiltTime = 0; return; }
-            if (!tiltArmed || down < Plugin.TiltAngle.Value || trigger > 0.2f || !NeedsReload(weapon)) { tiltTime = 0; return; }
-            tiltTime += Time.deltaTime;
-            if (tiltTime < 0.1f) return;
-            tiltArmed = false;
-            Reload();
+            if (Model == null) return;
+            var all = Versions[Shown];
+            Plugin.Version[Shown].Value = all[(Array.IndexOf(all, Plugin.Version[Shown].Value) + 1) % all.Length];   // also saves the choice
+        }
+
+        /// <summary>The cabinet's "shoot outside the screen": the gun points well away from where you look.</summary>
+        public bool PointsOffScreen()
+        {
+            var head = HandInput.Head();
+            return head != null && Vector3.Angle(transform.forward, head.forward) > Plugin.OffScreenAngle.Value;
+        }
+
+        private void UpdateOffHand(HD_Weapon weapon)
+        {
+            var off = HandInput.Hand(!HandInput.GunIsLeft);
+            bool holding = Bindings.Held(VrAction.Grab);
+            if (!InPlay || off == null || Model == null) { TwoHandHeld = false; Clips.Cancel(); return; }
+            if (!holding) TwoHandHeld = false;
+            else if (Bindings.Down(VrAction.Grab) && !Clips.TryGrab(weapon, off) && Plugin.TwoHanded.Value && DistanceTo("foregrip", off.position) < GrabRadius)
+            {
+                TwoHandHeld = true;
+                HandInput.Pulse(!HandInput.GunIsLeft, 0.25f, 0.03f);
+            }
+            Clips.Update(weapon, off, holding);
         }
 
         private static bool NeedsReload(HD_Weapon w) => w != null && !w.IsReloading && w.Ammo < w.MagazineSize;
@@ -353,6 +362,7 @@ namespace HotdVrPlus
 
         public void OnFired(HD_Weapon weapon)
         {
+            Clips.OnFired(weapon);
             if (!Feels.TryGetValue(weapon.WeaponType, out var feel)) return;
             float brace = TwoHandHeld ? 0.6f : 1f;
             kick = Mathf.Min(kick + feel.Kick * brace * Plugin.RecoilAmount.Value, feel.Kick * 2f);
@@ -390,7 +400,8 @@ namespace HotdVrPlus
 
             Rotate(model, "trigger", Quaternion.Euler(Mathf.Clamp01(trigger) * 18f, 0, 0));
             // The slide and bolt stay locked back while the gun is empty.
-            float back = Mathf.Max(slide, empty ? 1f : 0f);
+            bool clips = Clips.Handles(weapon);
+            float back = Mathf.Max(slide, empty || Clips.Blocks(weapon) ? 1f : Clips.SlidePull);
             Shift(model, "slide", new Vector3(0, 0, -0.034f * back));
             Shift(model, "bolt", new Vector3(0, 0, -0.045f * back));
             Rotate(model, "hammer", Quaternion.Euler(-28f * back, 0, 0));
@@ -400,6 +411,8 @@ namespace HotdVrPlus
             // Magazine drops out in the first half of the reload and is pushed home in the second.
             float gone = reloadTime >= 1f ? 0f : 1f - Mathf.Abs(reloadTime * 2f - 1f);
             Shift(model, "mag", new Vector3(0, -0.16f * Mathf.SmoothStep(0, 1, gone), -0.03f * gone));
+            var clip = model.Part("mag");
+            if (clip != null) clip.gameObject.SetActive(!clips || Clips.ClipIn(Shown));
 
             // The bolt or stake is only there while one is loaded and ready.
             bool chambered = weapon == null || (weapon.Ammo > 0 && weapon.IsReady && !reloading);
@@ -465,7 +478,7 @@ namespace HotdVrPlus
                 beam.enabled = false;
                 bool optic = Model.Anchors.ContainsKey("optic");
                 dot.gameObject.SetActive(optic);
-                if (optic) PlaceDot(SightPoint, transform.forward, 0.004f);
+                if (optic) PlaceDot(SightPoint, transform.forward, 0.009f);
                 return;
             }
             bool on = mode != LaserMode.Off && InPlay;
@@ -474,7 +487,7 @@ namespace HotdVrPlus
                           && Use(hit.point, ref end);
             dot.gameObject.SetActive(landed);
             beam.enabled = on && mode == LaserMode.Beam;
-            if (landed) PlaceDot(end, AimRay.direction, 0.007f);
+            if (landed) PlaceDot(end, AimRay.direction, 0.010f);
             if (beam.enabled) { beam.SetPosition(0, AimRay.origin); beam.SetPosition(1, end); }
         }
 
