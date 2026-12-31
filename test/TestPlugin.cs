@@ -54,7 +54,7 @@ namespace HotdVrPlus.Test
         /// <summary>Loading is sliced between frames. The game resets these, so hold them until we are in play.</summary>
         private void Update()
         {
-            if (WeaponRig.InPlay) { Application.targetFrameRate = 90; return; }
+            if (WeaponRig.InPlay) { Application.targetFrameRate = Only == "speed" || Only == "profile" || Only == "scripts" ? -1 : 90; return; }
             Application.backgroundLoadingPriority = ThreadPriority.High;
             QualitySettings.asyncUploadTimeSlice = 33;
             QualitySettings.asyncUploadBufferSize = 256;
@@ -105,7 +105,7 @@ namespace HotdVrPlus.Test
 
         private IEnumerator Watchdog()
         {
-            yield return new WaitForSecondsRealtime(200);
+            yield return new WaitForSecondsRealtime(Only == "speed" ? 330 : 200);
             failures++;
             Finish("timed out");
         }
@@ -183,6 +183,17 @@ namespace HotdVrPlus.Test
         private static Vector3 Down(float degrees, Vector3 flat) =>
             (flat * Mathf.Cos(degrees * Mathf.Deg2Rad) + Vector3.down * Mathf.Sin(degrees * Mathf.Deg2Rad)).normalized;
 
+        public static void Picture(RenderTexture rt, string file)
+        {
+            if (rt == null) return;
+            RenderTexture.active = rt;
+            var tex = new Texture2D(rt.width, rt.height, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0); tex.Apply();
+            RenderTexture.active = null;
+            File.WriteAllBytes(Path.Combine(outDir, file), tex.EncodeToPNG());
+            Destroy(tex);
+        }
+
         private static void Shoot(Vector3 from, Vector3 at, string file, float fov)
         {
             var go = new GameObject("UnityVRCamera");   // the VR mod blanks every camera it does not know by name
@@ -255,14 +266,14 @@ namespace HotdVrPlus.Test
                         + $"brightness={FindObjectOfType<HD_InitBrightnessSettingsMenu>() != null}");
                 yield return null;
             }
-            yield return Progress(() => MP_LevelLoader.Instance.LevelIsFullyLoaded, 25, "main menu");
+            yield return Progress(() => MP_LevelLoader.Instance.LevelIsFullyLoaded, 120, "main menu");
             var active = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
             Note($"     scene={active} loaded={MP_LevelLoader.Instance.LevelIsFullyLoaded} current={MP_LevelLoader.Instance.CurrentLevel}");
 
             if (Only == "menu") { yield return new WaitForSecondsRealtime(2); yield return Menu("main menu"); Finish(""); }
             MP_LevelLoader.Instance.LoadGameplayLevel(0);
             yield return Until(() => !MP_LevelLoader.Instance.LevelIsFullyLoaded, 20, "level load started");
-            float end = Time.realtimeSinceStartup + 50, said = 0;
+            float end = Time.realtimeSinceStartup + 120, said = 0;
             while (!WeaponRig.InPlay)
             {
                 if (Time.realtimeSinceStartup > end)
@@ -480,6 +491,8 @@ namespace HotdVrPlus.Test
                 level(); yield return null;
             }
 
+            if (Only == "profile" || Only == "scripts") { level(); yield return SpeedTest.Profile(Note, head, Only == "scripts"); yield break; }
+            if (Only == "speed") { level(); yield return SpeedTest.Run(Note, head); yield break; }
             if (Part("realistic"))
             {
                 Plugin.Reloading.Value = ReloadMode.Realistic;

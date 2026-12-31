@@ -182,6 +182,8 @@ namespace HotdVrPlus
             rows.Add(Choice("Laser", Plugin.Laser));
             rows.Add(Number("Recoil", Plugin.RecoilAmount, "0%", 0, .25f, .5f, .75f, 1, 1.25f, 1.5f, 2));
             rows.Add(OnOff("Weapon vibration", Plugin.HapticsOn));
+            rows.Add(Choice("Graphics detail", Plugin.Detail));
+            rows.Add(Number("Sharpness", Plugin.Sharpness, "0%", .5f, .6f, .7f, .75f, .8f, .85f, .9f, .95f, 1, 1.1f, 1.2f, 1.3f, 1.4f, 1.5f));
             foreach (var pair in WeaponRig.Versions)
             {
                 var entry = Plugin.Version[pair.Key];

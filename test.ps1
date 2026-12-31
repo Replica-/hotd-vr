@@ -2,7 +2,8 @@ param(
     [string]$GameDir = "D:\SteamLibrary\steamapps\common\THE HOUSE OF THE DEAD Remake",
     [string]$RunDir = "$PSScriptRoot\build\testrun",
     [int]$Seconds = 200,
-    [string[]]$Parts = @("looks", "controls", "realistic", "menu")
+    [string[]]$Parts = @("looks", "controls", "realistic", "menu"),   # also: speed, profile, scripts
+    [string]$GameArgs = "-force-gfx-mt"   # with no window Unity draws on one thread; real play does not, so timings force it
 )
 # Headless test: no window, no sound, no headset, no Steam, no saving. The installed game is only read.
 $ErrorActionPreference = "Stop"
@@ -31,13 +32,21 @@ foreach ($part in $Parts) { if (Test-Path "$out\$part") { Remove-Item "$out\$par
 
 $env:XR_RUNTIME_JSON = "$out\no-headset.json"   # does not exist, so no VR software is started
 $runs = [ordered]@{}
+# Timings only count while nothing else tests on this graphics card. Other test tools on this PC use the same name.
+$turn = New-Object Threading.Mutex $false, "Local\vr-gpu-timing"
+$timing = [bool]($Parts | Where-Object { $_ -in "speed", "profile", "scripts" })
+if ($timing) {
+    try { $mine = $turn.WaitOne(300000) } catch [Threading.AbandonedMutexException] { $mine = $true }
+    if (-not $mine) { "The graphics card is still taken."; exit 1 }
+    "GPU before (load, clock): $(nvidia-smi --query-gpu=utilization.gpu,clocks.gr --format=csv,noheader)"
+}
 foreach ($part in $Parts) {
     # One at a time: a second copy of the game hangs at startup while another is running.
     foreach ($p in $runs.Values) { if (-not $p.WaitForExit(($Seconds + 30) * 1000)) { $p.Kill() } }
     New-Item -ItemType Directory -Force "$out\$part" | Out-Null
     $env:HOTD_TEST_ONLY = $part
     $env:HOTD_TEST_OUT = "$out\$part"
-    $runs[$part] = Start-Process "$RunDir\$exe" "-batchmode -logFile `"$out\$part\player.log`"" -WorkingDirectory $RunDir -PassThru -WindowStyle Hidden
+    $runs[$part] = Start-Process "$RunDir\$exe" "-batchmode $(if ($timing) { $GameArgs }) -logFile `"$out\$part\player.log`"" -WorkingDirectory $RunDir -PassThru -WindowStyle Hidden
 }
 $bad = 0
 foreach ($part in $Parts) {
@@ -48,8 +57,9 @@ foreach ($part in $Parts) {
     "== $part"
     if (Test-Path "$out\$part\result.txt") {
         $lines = Get-Content "$out\$part\result.txt"
-        $lines | Where-Object { $_ -match '^(PASS|FAIL|DONE)' }
+        $lines | Where-Object { $_ -match '^(PASS|FAIL|DONE|SPEED)' }
         if (-not ($lines -match '^DONE failures=0')) { $bad++ }
     } else { $bad++; "no result written" }
 }
+if ($timing) { $turn.ReleaseMutex() }
 exit $bad

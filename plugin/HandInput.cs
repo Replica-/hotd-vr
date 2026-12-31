@@ -47,6 +47,9 @@ namespace HotdVrPlus
         public static Func<bool> Present = () =>
             InputDevices.GetDeviceAtXRNode(XRNode.LeftHand).isValid || InputDevices.GetDeviceAtXRNode(XRNode.RightHand).isValid;
 
+        /// <summary>True while a headset is showing the game.</summary>
+        public static Func<bool> Headset = () => XRSettings.isDeviceActive;
+
         public static Func<Transform> Head = () => VRHandler.vrCamera != null ? VRHandler.vrCamera.transform : null;
 
         private static HandState ReadDevice(bool left)

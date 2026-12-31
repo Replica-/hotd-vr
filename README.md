@@ -37,6 +37,19 @@ hides, and the gun is steadier.
 If the clips are too high or low for you, change "Clip height below head". If the gun points too high or low
 in your hand, change "Gun angle in hand". Settings are saved in `BepInEx\config\HotdVrPlus.cfg`.
 
+## Frame rate
+
+The add-on turns off the wait for the monitor, so the headset sets the pace, and skips drawing that nobody sees.
+Two rows on the VR tab trade looks for speed:
+
+- **Graphics detail**: Full, Fast (leaves out reflections and other effects that are hard to see) or Fastest
+  (also no shadows and no light in the fog, so distant scenery looks brighter).
+- **Sharpness**: the size of the headset picture, on top of the SteamVR setting.
+
+Measured in the first level without a headset, two eyes of 2450x2450 pixels, RTX 3080 and Ryzen 7 5800X:
+About 80 fps before, 87 on Full, 103 on Fast and 135 on Fastest. The processor is the limit, so Sharpness hardly
+mattered. The headset's own software is not included, so expect less in play.
+
 ## Scripts
 
 - `preview-variants.ps1`: quick pictures of all the weapons, without baking.
@@ -45,4 +58,5 @@ in your hand, change "Gun angle in hand". Settings are saved in `BepInEx\config\
 - `build.ps1`: builds the plugin and the test harness.
 - `test.ps1`: runs the real game with no window, sound, headset, Steam or saving, and drives it with
   simulated hands. `-Parts menu` runs only that part. Do not bake weapons at the same time.
+  `-Parts speed` measures the frame rate; `profile` and `scripts` show where the time goes. These need an idle PC.
 - `install.ps1`: copies the add-on into the game. `install.ps1 -Uninstall` removes it.

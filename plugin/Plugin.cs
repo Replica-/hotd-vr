@@ -26,6 +26,8 @@ namespace HotdVrPlus
         public static ConfigEntry<float> GripAngle, Smoothing, OffScreenAngle, WaistDrop, RecoilAmount, MuzzleFlashDistance;
         public static ConfigEntry<LaserMode> Laser;
         public static ConfigEntry<ReloadMode> Reloading;
+        public static ConfigEntry<VrDetail> Detail;
+        public static ConfigEntry<float> Sharpness;
 
         private void Awake()
         {
@@ -54,6 +56,10 @@ namespace HotdVrPlus
             WaistDrop = Config.Bind("Reload", "WaistDrop", 0.6f, new ConfigDescription(
                 "Realistic: how far below your head the clips are, in metres. Lower it when playing seated.", new AcceptableValueRange<float>(0.3f, 1f)));
             Bindings.Bind(Config);
+            Detail = Config.Bind("Speed", "Detail", VrDetail.Full,
+                "Effects in the headset. Fast leaves out the ones that are hard to see. Fastest also leaves out shadows and light in the fog, which changes the look.");
+            Sharpness = Config.Bind("Speed", "Sharpness", 1f, new ConfigDescription(
+                "Size of the headset picture, on top of the SteamVR setting. Lower is faster.", new AcceptableValueRange<float>(0.5f, 1.5f)));
             HapticsOn = Config.Bind("Feel", "WeaponHaptics", true, "Different vibration for each weapon.");
             RecoilAmount = Config.Bind("Feel", "Recoil", 1f, new ConfigDescription(
                 "Visible kick of the gun. It never moves your aim.", new AcceptableValueRange<float>(0f, 2f)));
@@ -61,11 +67,13 @@ namespace HotdVrPlus
                 "How far in front of the muzzle the flash appears, in metres.", new AcceptableValueRange<float>(0f, 2f)));
 
             new Harmony(Id).PatchAll(typeof(Patches));
+            new Harmony(Id).PatchAll(typeof(Performance));
             Log.LogInfo("Loaded. Waiting for the VR mod to create its weapons.");
         }
 
         private void Update()
         {
+            Performance.Update();
             // The VR mod creates weaponHolder once VR has started; it also rebuilds the guns on request.
             if (WeaponRig.Instance == null && GamePatches.weaponHolder != null)
                 WeaponRig.Create(GamePatches.weaponHolder.transform);

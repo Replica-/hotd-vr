@@ -428,13 +428,13 @@ def rifle():
     length = .105 if VARIANT == "marksman" else .165
     if VARIANT == "cqb":                                                             # drum magazine
         box(.063, .117, -.030, .034, .024, "polymer", "mag", bevel=.0025)
-        lathe([(-.026, .046), (-.022, .050), (.022, .050), (.026, .046)], "polymer", "mag", y=.096, z=-.062, n=64, axis="X")
-        lathe([(-.028, .034), (.028, .034)], "gunmetal", "mag", y=.096, z=-.062, n=48, axis="X")
-        lathe([(-.0305, .010), (.0305, .010)], "steel", "mag", y=.096, z=-.062, n=24, axis="X")
+        # The rounds lie along the barrel, so the flat faces of the drum point forwards and back.
+        lathe([(-.026, .046), (-.022, .050), (.022, .050), (.026, .046)], "polymer", "mag", y=.090, z=-.062, n=64)
+        lathe([(-.028, .034), (.028, .034)], "gunmetal", "mag", y=.090, z=-.062, n=48)
+        lathe([(-.0305, .010), (.0305, .010)], "steel", "mag", y=.090, z=-.062, n=24)
         for k in range(8):
             ang = math.radians(45 * k)
-            lathe([(-.0290, .0035), (.0290, .0035)], "dark", "mag", y=.096 + .024 * math.cos(ang), z=-.062 + .024 * math.sin(ang),
-                  n=14, axis="X")
+            lathe([(-.0290, .0035), (.0290, .0035)], "dark", "mag", x=.024 * math.cos(ang), y=.090, z=-.062 + .024 * math.sin(ang), n=14)
     else:
         front, rear = [], []
         for i in range(9):

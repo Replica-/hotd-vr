@@ -6,7 +6,7 @@ $versions = [ordered]@{
     grenadelauncher = 'standard', 'sawnoff', 'heavy'; stakegun = 'standard', 'silver', 'industrial'
 }
 New-Item -ItemType Directory -Force $Out | Out-Null
-$jobs = foreach ($w in $versions.Keys) { foreach ($v in $versions[$w]) { if (-not $Only -or "${w}_$v" -match $Only) { , @($w, $v) } } }
+$jobs = @(foreach ($w in $versions.Keys) { foreach ($v in $versions[$w]) { if (-not $Only -or "${w}_$v" -match $Only) { , @($w, $v) } } })
 # Two at a time: modelling runs on the processor and only the short render needs the GPU.
 $running = @()
 foreach ($j in $jobs) {
