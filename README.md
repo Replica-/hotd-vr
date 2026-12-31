@@ -8,8 +8,11 @@ guns you really aim, two ways to reload, buttons you can change, and 15 weapon m
 
 ## Install
 
-1. Close the game and run `HotdVrPlus-Setup-<version>.exe`. It finds the game through Steam, or you can choose the folder.
-2. Start SteamVR (or the program your headset uses for OpenXR), then the game. Without a headset the game starts as normal on the monitor.
+1. Get the five Unity files the mod needs, by following [UNITY-FILES.txt](UNITY-FILES.txt). You make them once with Unity's free editor.
+   Skip this if the mod already works in your game.
+2. Close the game and run `HotdVrPlus-Setup-<version>.exe`. It finds the game through Steam, or you can choose the folder.
+   If the Unity files are not in the game yet, it asks for the folder you made in step 1.
+3. Start SteamVR (or the program your headset uses for OpenXR), then the game. Without a headset the game starts as normal on the monitor.
 
 Another VR mod cannot be installed at the same time: setup stops if it finds `TheHouseOfTheDead_VR.dll`.
 Run a newer setup file over an old one to update. To remove the mod, use Windows' list of installed apps;
@@ -74,20 +77,22 @@ HDRP, the game's graphics system, also sends the game's own camera to the headse
 The mod stops that, along with other drawing that nobody sees.
 Two rows on the VR tab trade looks for speed:
 
-- **Graphics detail**: Full, Fast (the default: leaves out reflections and other effects that are hard to see) or
-  Fastest (also no shadows and no light in the fog, so distant scenery looks brighter).
+- **Graphics detail**: Full, Fast (leaves out reflections and other effects that are hard to see) or
+  Fastest (the default: also no shadows and no light in the fog, so distant scenery looks brighter).
 - **Sharpness**: the size of the headset picture, on top of the SteamVR setting.
 
-Measured with version 0.3 on a Vive Pro 2 at 90 Hz, 1880x1880 pixels per eye, RTX 3080 and Ryzen 7 5800X, at the start of level 1:
-looking at the open scene it ran at 45 fps on Full, 47 on Fast and 83 on Fastest. A game that misses 90 is held at 45 by
+Measured with version 0.4 on a Vive Pro 2 at 90 Hz, 1880x1880 pixels per eye, RTX 3080 and Ryzen 7 5800X, at the start of level 1:
+looking at the open scene it ran at 45 fps on Full, 52 on Fast and 89 to 90 on Fastest, also while firing. Busier scenes were not timed;
+if one stutters, a Sharpness of 90% saves about a tenth of the graphics card's time. A game that misses 90 is held at 45 by
 SteamVR's Motion Smoothing, which is why small savings can make a big jump.
 
 ## What comes from others
 
-The setup file includes [BepInEx](https://github.com/BepInEx/BepInEx), HarmonyX, MonoMod and Cecil (all MIT), UnityDoorstop (CC0),
-Khronos' OpenXR loader (Apache-2.0), and Unity's OpenXR, XR Management and Input System packages (Unity's own licences).
+The setup file includes [BepInEx](https://github.com/BepInEx/BepInEx), HarmonyX, MonoMod and Cecil (all MIT), UnityDoorstop (CC0)
+and Khronos' OpenXR loader (Apache-2.0).
 The licence texts are in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt), which is installed with the mod.
-Unity's licences do not clearly allow its files to be shared in a mod for someone else's game, so keep the setup file private.
+The mod also needs Unity's OpenXR, XR Management and Input System packages. Unity's licences do not clearly allow those to be shared
+in a mod for someone else's game, so they are not in the setup file or in this repository.
 
 ## Assets
 

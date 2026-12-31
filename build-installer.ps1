@@ -24,7 +24,13 @@ foreach ($kind in "pistol", "rifle", "launcher", "gas") {
 }
 
 $version = ([xml](Get-Content "$PSScriptRoot\plugin\HotdVrPlus.csproj")).Project.PropertyGroup.Version
-& $iscc /Qp "/DAppVersion=$version" "$PSScriptRoot\installer.iss"
-if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+New-Item -ItemType Directory -Force "$PSScriptRoot\build\installer" | Out-Null
+$log = & $iscc "/DAppVersion=$version" "$PSScriptRoot\installer.iss"
+if ($LASTEXITCODE -ne 0) { $log | Select-Object -Last 15; throw "Inno Setup failed" }
+# Every file that went in. Unity's must not be among them.
+$packed = @($log | Where-Object { $_ -match "^\s*Compressing: " })
+$packed | Set-Content "$PSScriptRoot\build\installer\packed.txt" -Encoding utf8
+if ($packed.Count -lt 80) { throw "Could not list what was packed." }
+if ($packed -match "UnityOpenXR.dll|Unity\.InputSystem|Unity\.XR|UnitySubsystemsManifest") { throw "A Unity file was packed. Its licence does not allow that." }
 $setup = Get-Item "$PSScriptRoot\build\installer\HotdVrPlus-Setup-$version.exe"
 "$($setup.FullName) ($([math]::Round($setup.Length / 1MB)) MB)"

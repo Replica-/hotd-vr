@@ -56,7 +56,7 @@ namespace HotdVrPlus
             WaistDrop = Config.Bind("Reload", "WaistDrop", 0.6f, new ConfigDescription(
                 "Realistic: how far below your head the clips are, in metres. Lower it when playing seated.", new AcceptableValueRange<float>(0.3f, 1f)));
             Bindings.Bind(Config);
-            Detail = Config.Bind("Speed", "Detail", VrDetail.Fast,
+            Detail = Config.Bind("Speed", "Detail", VrDetail.Fastest,
                 "Effects in the headset. Fast leaves out the ones that are hard to see. Fastest also leaves out shadows and light in the fog, which changes the look.");
             Sharpness = Config.Bind("Speed", "Sharpness", 1f, new ConfigDescription(
                 "Size of the headset picture, on top of the SteamVR setting. Lower is faster.", new AcceptableValueRange<float>(0.5f, 1.5f)));
@@ -66,8 +66,6 @@ namespace HotdVrPlus
 
             new Harmony(Id).PatchAll(typeof(Patches));
             new Harmony(Id).PatchAll(typeof(Performance));
-            try { SharedShadows.Patch(new Harmony(Id)); }
-            catch (System.Exception e) { Log.LogWarning("Shadows are drawn for each eye: " + e.Message); }
             new Harmony(Id).PatchAll(typeof(VrPanel.Patches));
             new Harmony(Id).PatchAll(typeof(VrPad.Patches));
             new Harmony(Id).PatchAll(typeof(VrPointer.Patches));

@@ -45,7 +45,8 @@ namespace HotdVrPlus
         /// <summary>Frees the gun with its meshes and textures, which are large.</summary>
         public void Destroy()
         {
-            foreach (var f in Root.GetComponentsInChildren<MeshFilter>(true)) UnityEngine.Object.Destroy(f.sharedMesh);
+            if (Root != null)   // already gone when the game is closing
+                foreach (var f in Root.GetComponentsInChildren<MeshFilter>(true)) UnityEngine.Object.Destroy(f.sharedMesh);
             foreach (var o in new UnityEngine.Object[] { baseMap, mraoMap, normalMap, material, Root })
                 if (o != null) UnityEngine.Object.Destroy(o);
         }

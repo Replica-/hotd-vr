@@ -34,6 +34,9 @@ namespace HotdVrPlus
             FrameSettingsField.Transmission, FrameSettingsField.PlanarProbe,
         };
 
+        // The menus' colours are final; the scene's colour grading is not for them.
+        private static readonly FrameSettingsField[] Grading = { FrameSettingsField.Postprocess, FrameSettingsField.CustomPass };
+
         /// <summary>The tests turn all of this off to compare.</summary>
         public static bool Enabled = true;
         private static Camera done;
@@ -85,7 +88,7 @@ namespace HotdVrPlus
             var to = Data(cam);
             to.clearColorMode = from.clearColorMode;
             to.backgroundColorHDR = from.backgroundColorHDR;
-            to.volumeLayerMask = from.volumeLayerMask;
+            to.volumeLayerMask = VrOverlay.Join(from.volumeLayerMask);
             to.volumeAnchorOverride = from.volumeAnchorOverride != null ? from.volumeAnchorOverride : game.transform;
             to.probeLayerMask = from.probeLayerMask;
         }
@@ -107,7 +110,7 @@ namespace HotdVrPlus
             {
                 TurnOff(cam, Extras);
                 TurnOff(cam, Scene);
-                if (cam.name == "VrMenuCamera") menu = Data(cam); else ammo = Data(cam);
+                if (cam.name == "VrMenuCamera") { menu = Data(cam); TurnOff(cam, Grading); } else ammo = Data(cam);
             }
         }
 
@@ -119,17 +122,20 @@ namespace HotdVrPlus
             TurnOff(cam, Never);
             if (detail != VrDetail.Full) TurnOff(cam, Extras);
             if (detail == VrDetail.Fastest) TurnOff(cam, Looks);
+            if (VrOverlay.Works) Turn(cam, FrameSettingsField.CustomPass, true);
         }
 
         public static void TurnOff(Camera cam, FrameSettingsField[] effects)
         {
+            foreach (var f in effects) Turn(cam, f, false);
+        }
+
+        private static void Turn(Camera cam, FrameSettingsField effect, bool on)
+        {
             var data = Data(cam);
             data.customRenderingSettings = true;
-            foreach (var f in effects)
-            {
-                data.renderingPathCustomFrameSettingsOverrideMask.mask[(uint)f] = true;
-                data.renderingPathCustomFrameSettings.SetEnabled(f, false);
-            }
+            data.renderingPathCustomFrameSettingsOverrideMask.mask[(uint)effect] = true;
+            data.renderingPathCustomFrameSettings.SetEnabled(effect, on);
         }
 
         /// <summary>The camera's HDRP settings. A camera without them is drawn by its plain settings, so carry those over.</summary>

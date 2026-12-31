@@ -61,6 +61,8 @@ namespace HotdVrPlus
             if (!(__instance is HD_OptionsMenu options)) return;
             try { VrMenu.AddTo(options); }
             catch (Exception e) { Plugin.Log.LogError("Could not add the VR tab to the options: " + e); }
+            try { BrightMenu.Apply(options); }
+            catch (Exception e) { Plugin.Log.LogError("Could not brighten the options: " + e); }
         }
 
         [HarmonyPatch(typeof(MP_TabButtonsHighlighter), "setHighlightedButton"), HarmonyPrefix]

@@ -436,10 +436,12 @@ Apache License
 Unity Input System, XR Plugin Management and OpenXR Plugin
 ==============================================================================
 
+These files are not included in the setup file. The player gets them from Unity; see UNITY-FILES.txt.
+
 Copyright Unity Technologies.
 Unity.InputSystem.dll, Unity.XR.Management.dll and Unity.XR.OpenXR.dll are licensed under the Unity Companion License for Unity-dependent projects:
 https://unity.com/legal/licenses/unity-companion-license
-UnityOpenXR.dll is licensed under the Unity Package Distribution License:
+UnityOpenXR.dll and UnitySubsystemsManifest.json are licensed under the Unity Package Distribution License:
 https://unity.com/legal/licenses/unity-package-distribution-license
 
 Unless expressly provided otherwise, this software is made available strictly on an "AS IS" basis without warranty of any kind, express or implied.

@@ -287,10 +287,6 @@ namespace HotdVrPlus.Test
                     foreach (var c in Camera.allCameras) Note($"     camera {c.name} {c.pixelWidth}x{c.pixelHeight} stereo={c.stereoEnabled} target={(c.targetTexture != null ? c.targetTexture.name : "screen")} depth={c.depth}");
                     Note($"     eye picture now {UnityEngine.XR.XRSettings.eyeTextureWidth}, scale {UnityEngine.XR.XRSettings.eyeTextureResolutionScale:0.00}");
                     Note($"     head {HandInput.Head().position} looking {HandInput.Head().forward}; eyes apart {(HandInput.Eyes().Length == 2 ? Vector3.Distance(HandInput.Eyes()[0], HandInput.Eyes()[1]) * 1000 : 0):0.0} mm, scale {HandInput.Head().lossyScale.x}");
-                    if (Performance.Enabled) { SharedShadows.Enabled = false; Plugin.Detail.Value = VrDetail.Fast; yield return RealFrames("Fast, shadows twice"); }
-                    if (Performance.Enabled) yield return BothEyes("twice");
-                    SharedShadows.Enabled = Performance.Enabled;
-                    SharedShadows.Kept = SharedShadows.Redrawn = 0;
                     foreach (var detail in new[] { VrDetail.Full, VrDetail.Fast, VrDetail.Fastest })
                     {
                         if (!Performance.Enabled && detail != VrDetail.Full) continue;
@@ -302,10 +298,6 @@ namespace HotdVrPlus.Test
                     }
                     if (Performance.Enabled)
                     {
-                        Note($"     shadow maps kept {SharedShadows.Kept}, drawn {SharedShadows.Redrawn}");
-                        Plugin.Detail.Value = VrDetail.Fast;
-                        yield return new WaitForSecondsRealtime(1);
-                        yield return BothEyes("shared");
                         Plugin.Detail.Value = VrDetail.Fastest;
                         var rig = WeaponRig.Instance;
                         InvokeRepeating(nameof(KeepFiring), 0, .1f);
@@ -329,16 +321,6 @@ namespace HotdVrPlus.Test
         {
             var rig = WeaponRig.Instance;
             if (rig != null && rig.Model != null) rig.Effects.Fire(rig.Shown, rig.Model);
-        }
-
-        /// <summary>What each eye gets, side by side, to see that both have the same shadows.</summary>
-        private IEnumerator BothEyes(string name)
-        {
-            yield return new WaitForEndOfFrame();
-            var tex = ScreenCapture.CaptureScreenshotAsTexture(ScreenCapture.StereoScreenCaptureMode.BothEyes);
-            File.WriteAllBytes(Path.Combine(outDir, $"eyes_{name}.png"), tex.EncodeToPNG());
-            Destroy(tex);
-            yield return null;
         }
 
         /// <summary>Looks straight ahead in the level, wherever the headset lies.</summary>
@@ -455,7 +437,12 @@ namespace HotdVrPlus.Test
             var rt = new RenderTexture(1280, 1280, 24);
             float fov = head.fieldOfView;
             head.fieldOfView = 100; head.targetTexture = rt;
+            Performance.Apply(head, Plugin.Detail.Value);
+            int drawn = VrOverlay.Drawn;
             for (int i = 0; i < 4; i++) head.Render();
+            var shader = VrPanel.Instance.GetComponentInChildren<MeshRenderer>(true).sharedMaterial.shader;
+            Note($"     {file}: overlay works={VrOverlay.Works} drawn={VrOverlay.Drawn - drawn} shader={shader.name} supported={shader.isSupported} layers={head.GetComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData>().volumeLayerMask.value}");
+            Check($"the menus reach the headset in {file}", !VrOverlay.Works || VrOverlay.Drawn > drawn);
             Picture(rt, file);
             head.targetTexture = null; head.fieldOfView = fov;
             Destroy(rt);
@@ -645,6 +632,17 @@ namespace HotdVrPlus.Test
             Check($"VR tab in the {where}", tab != null && tab.isActiveAndEnabled);
             if (tab == null) yield break;
             PictureUi(options, "menu_controls_tab.png");
+            var setups = Traverse.Create(options.GetComponentInChildren<MP_TabButtonsHighlighter>(true)).Field("buttons").GetValue<MP_TabButtonsHighlighter.ButtonSetup[]>();
+            foreach (var other in setups)
+            {
+                other.Button.Select();
+                UnityEngine.EventSystems.ExecuteEvents.Execute(other.Button.gameObject,
+                    new UnityEngine.EventSystems.BaseEventData(UnityEngine.EventSystems.EventSystem.current), UnityEngine.EventSystems.ExecuteEvents.submitHandler);
+                yield return new WaitForSecondsRealtime(0.8f);
+                PictureUi(options, $"menu_tab_{other.Button.name}.png");
+            }
+            var dark = options.GetComponentsInChildren<UnityEngine.UI.Selectable>(true).Where(s => s.colors.normalColor.r > 0.1f && s.colors.normalColor.r < 0.75f && Mathf.Abs(s.colors.normalColor.r - s.colors.normalColor.g) < 0.02f).ToArray();
+            Check($"no dim rows in the {where}", dark.Length == 0, string.Join(",", dark.Select(s => s.name).ToArray()));
             tab.Select();
             UnityEngine.EventSystems.ExecuteEvents.Execute(tab.gameObject,
                 new UnityEngine.EventSystems.BaseEventData(UnityEngine.EventSystems.EventSystem.current), UnityEngine.EventSystems.ExecuteEvents.submitHandler);

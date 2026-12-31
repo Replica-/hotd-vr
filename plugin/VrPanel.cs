@@ -46,13 +46,14 @@ namespace HotdVrPlus
             Camera.farClipPlane = 10;
             Camera.depth = -100;
             Camera.cullingMask = 0;
-            filmScreen = Screen("Film", 999);
-            screen = Screen("Menus", 1000);
+            VrOverlay.Create(gameObject);
+            filmScreen = Screen("Film", 999, AnyFilm);
+            screen = Screen("Menus", 1000, () => true);
             Resize();
             SceneManager.sceneLoaded += OnScene;
         }
 
-        private MeshRenderer Screen(string name, int order)
+        private MeshRenderer Screen(string name, int order, System.Func<bool> on)
         {
             var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
             quad.name = name;
@@ -64,6 +65,8 @@ namespace HotdVrPlus
             r.sortingOrder = order;
             r.shadowCastingMode = ShadowCastingMode.Off;
             r.receiveShadows = false;
+            r.enabled = !VrOverlay.Works;
+            if (VrOverlay.Works) VrOverlay.Add(VrOverlay.Square(), quad.transform, r.material, on);
             return r;
         }
 
@@ -109,7 +112,7 @@ namespace HotdVrPlus
         private void Update()
         {
             Resize();
-            filmScreen.enabled = AnyFilm();
+            if (!VrOverlay.Works) filmScreen.enabled = AnyFilm();
             if (Time.unscaledTime < next) return;
             next = Time.unscaledTime + 1;
             CollectCanvases();

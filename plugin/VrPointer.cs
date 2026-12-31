@@ -57,6 +57,19 @@ namespace HotdVrPlus
             r.shadowCastingMode = ShadowCastingMode.Off;
             r.sortingOrder = 1002;
             dot = quad.transform;
+            if (VrOverlay.Works)
+            {
+                // Over the menus, which are drawn last of all.
+                ray = VrOverlay.Square();
+                ray.name = "PointerRay";
+                ray.colors = new[] { beam.startColor, beam.startColor, beam.endColor, beam.endColor };
+                ray.MarkDynamic();
+                var still = new GameObject("PointerRay");   // its corners are given in the world, so it must not move
+                DontDestroyOnLoad(still);
+                VrOverlay.Add(ray, still.transform, beam.sharedMaterial, () => shown);
+                VrOverlay.Add(VrOverlay.Square(), dot, r.sharedMaterial, () => shown);
+                r.enabled = false;
+            }
             Show(false);
         }
 
@@ -85,7 +98,19 @@ namespace HotdVrPlus
             return t;
         }
 
-        private void Show(bool on) { beam.enabled = on; dot.gameObject.SetActive(on); }
+        private Mesh ray;
+        private bool shown;
+
+        private void Show(bool on) { shown = on; beam.enabled = on && !VrOverlay.Works; dot.gameObject.SetActive(on); }
+
+        /// <summary>A thin strip that faces the player.</summary>
+        private void DrawRay(Vector3 from, Vector3 to)
+        {
+            if (ray == null) return;
+            Vector3 eye = VrRig.Instance.Head.transform.position, along = to - from;
+            Vector3 a = Vector3.Cross(along, eye - from).normalized * beam.startWidth / 2, b = Vector3.Cross(along, eye - to).normalized * beam.endWidth / 2;
+            ray.vertices = new[] { from - a, from + a, to - b, to + b };
+        }
 
         private static Ray HandRay(bool isLeft)
         {
@@ -111,8 +136,8 @@ namespace HotdVrPlus
             if (HandInput.GunIsLeft != wasLeft) left = wasLeft = HandInput.GunIsLeft;
 
             Vector3 at = Vector3.zero;
-            var ray = HandRay(left);
-            pointing = pointing && VrPanel.Instance.Hit(ray, out position, out at);
+            var aim = HandRay(left);
+            pointing = pointing && VrPanel.Instance.Hit(aim, out position, out at);
             if (!pointing) { position = Nowhere; held = resting = false; Show(false); return; }
 
             bool trigger = left ? leftDown : rightDown;
@@ -133,7 +158,8 @@ namespace HotdVrPlus
             var events = EventSystem.current;
             bool menu = events != null && (events.currentSelectedGameObject != null || events.IsPointerOverGameObject());
             Show(menu && !resting);
-            beam.SetPosition(0, ray.origin); beam.SetPosition(1, at);
+            beam.SetPosition(0, aim.origin); beam.SetPosition(1, at);
+            DrawRay(aim.origin, at);
             dot.SetPositionAndRotation(at, VrPanel.Instance.transform.rotation);
             dot.localScale = Vector3.one * (held ? 0.018f : 0.024f);
         }
