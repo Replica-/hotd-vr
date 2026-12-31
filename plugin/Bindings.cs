@@ -37,13 +37,13 @@ namespace HotdVrPlus
             void Add(VrAction action, VrButton button, string help) => map[action] = config.Bind("Controls", action.ToString(), button, help);
             Add(VrAction.Fire, VrButton.GunTrigger, "Shoot.");
             Add(VrAction.Reload, VrButton.GunLowerButton, "Arcade reload: press while the gun points off screen. Realistic reload: ejects the clip. May share the Fire button.");
-            Add(VrAction.ReleaseSlide, VrButton.GunUpperButton, "Realistic reload: cocks the gun without pulling the slide by hand.");
+            Add(VrAction.ReleaseSlide, VrButton.OtherUpperButton, "Realistic reload: cocks the gun without pulling the slide by hand.");
             Add(VrAction.Grab, VrButton.OtherGrip, "Other hand: hold the foregrip, take a clip from the waist, or pull the slide.");
             Add(VrAction.NextWeapon, VrButton.GunStickRight, "Next weapon.");
             Add(VrAction.PreviousWeapon, VrButton.GunStickLeft, "Previous weapon.");
             Add(VrAction.NextVersion, VrButton.GunStickUp, "Next version of the gun in your hand.");
             Add(VrAction.Flashlight, VrButton.OtherLowerButton, "Flashlight on or off.");
-            Add(VrAction.Pause, VrButton.OtherUpperButton, "Pause.");
+            Add(VrAction.Pause, VrButton.GunUpperButton, "Pause and open the options.");
             foreach (var a in AllActions)
                 if (!map.ContainsKey(a)) Add(a, VrButton.None, "Switch straight to this weapon.");
         }

@@ -85,6 +85,11 @@ namespace HotdVrPlus.Test
                 __instance.getCoreSystem(out var core);
                 core.setOutput(FMOD.OUTPUTTYPE.NOSOUND);
             }
+            [HarmonyPatch(typeof(MP_MenuNavigationManager), "backToPreviousMenu"), HarmonyPrefix]
+            static void Back(MP_MenuNavigationManager __instance) => Note($"     back asked: blocked={MP_SelectableNavigator.IsNavigatorBlocked}/{MP_MenuNavigationManager.IsNavigationBlocked}/{Traverse.Create(__instance).Field("isBackToPreviousBlocked").GetValue()} popup={MP_PopupManager.IsDisplaying} selected {Name(Selected)} at {__instance.CurrentlyOpenedMenu}");
+            // A game that pauses by itself leaves a test waiting for ever. Say who did it.
+            [HarmonyPatch(typeof(HD_GameManager), "pause"), HarmonyPostfix]
+            static void Paused(bool __result) { if (__result) Note("     paused by " + string.Join(" < ", new System.Diagnostics.StackTrace().GetFrames().Skip(2).Take(6).Select(f => f.GetMethod()?.DeclaringType?.Name + "." + f.GetMethod()?.Name).ToArray())); }
             // Zombies hit whenever they like, which shakes the camera and refills the gun. Only planned hits count.
             public static bool AllowHits;
             // Clearing the first enemies starts the next cutscene, in the middle of a check.
@@ -290,7 +295,16 @@ namespace HotdVrPlus.Test
                         ScreenCapture.CaptureScreenshot(Path.Combine(outDir, $"headset_{detail}.png"));
                         yield return new WaitForSecondsRealtime(0.5f);
                     }
-                    Plugin.Detail.Value = VrDetail.Fast;
+                    if (Performance.Enabled)
+                    {
+                        Plugin.Detail.Value = VrDetail.Fast;
+                        foreach (float sharp in new[] { 0.9f, 0.8f, 0.7f, 1f })
+                        {
+                            Plugin.Sharpness.Value = size * sharp;
+                            yield return RealFrames($"Fast at sharpness {sharp:0%}");
+                            Note($"     eye picture {UnityEngine.XR.XRSettings.eyeTextureWidth}, looking {HandInput.Head().forward}, left hand {root.LeftHand.localPosition}, right hand {root.RightHand.localPosition}");
+                        }
+                    }
                 }
                 MP_LevelLoader.Instance.LoadMainMenu();
                 yield return null;
@@ -540,6 +554,9 @@ namespace HotdVrPlus.Test
             Check("the view follows the game's camera", rig.Game == HD_PlayerCamera.GetCamera() && Vector3.Distance(rig.transform.position, rig.Game.transform.position) < 0.01f, rig.Game.name);
             Check("only the headset draws the level", Camera.allCameras.Where(c => c != rig.Head && c.targetTexture == null)
                 .All(c => c.TryGetComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData>(out var d) && d.fullscreenPassthrough), string.Join(",", Camera.allCameras.Select(c => c.name).ToArray()));
+            HD_SaveDataHandler.OnGameplaySettingsChanged.Invoke();
+            var crosshairs = Resources.FindObjectsOfTypeAll<HD_Crosshair>().Where(c => c.gameObject.scene.IsValid()).Select(c => Traverse.Create(c).Field("crosshairCanvas").GetValue<Canvas>()).ToArray();
+            Check("the flat game's crosshair is hidden", crosshairs.Length > 0 && crosshairs.All(c => !c.enabled), $"{crosshairs.Length} crosshairs");
             Check("no terrain shadows", Resources.FindObjectsOfTypeAll<Terrain>().Where(g => g.gameObject.scene.IsValid()).All(g => g.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.Off),
                 $"{Resources.FindObjectsOfTypeAll<Terrain>().Count(g => g.gameObject.scene.IsValid())} terrains");
             Aim(head.position + head.forward * 0.45f + head.right * 0.15f - head.up * 0.15f, head.forward);
@@ -594,6 +611,7 @@ namespace HotdVrPlus.Test
             yield return new WaitForSecondsRealtime(1);
             var page = options.ChildMenus.First(m => m.name == "group_VrPlusOptions");
             var rows = page.GetComponentsInChildren<MP_DropdownTMPro>();
+            Note($"     pointing at {Traverse.Create(VrPointer.Instance).Field("position").GetValue()}, over a menu: {UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject()}, selected {Name(Selected)}");
             Check("VR page opens alone", page.State == MP_Menu.MenuState.Open && rows.Length > 25
                 && options.ChildMenus.All(m => m == page || m.State == MP_Menu.MenuState.Closed), $"{rows.Length} rows");
             var raised = options.GetComponentInChildren<TabStrip>();
@@ -703,7 +721,7 @@ namespace HotdVrPlus.Test
             yield return Press(level, false, trigger: 1);
             Check($"{type}: will not fire until cocked", w.Ammo == full && clips.Blocks(w));
 
-            if (withButton) yield return Press(level, false, upper: true);
+            if (withButton) yield return Press(level, true, upper: true);
             else
             {
                 Vector3 rack() => rig.transform.TransformPoint(rig.Model.Anchor("rack"));
@@ -921,9 +939,18 @@ namespace HotdVrPlus.Test
             Plugin.Version[before].Value = "standard";
 
             // --- pause, and the options inside the pause menu
-            Set(true, upper: true); yield return Frames(2);
-            Set(true); yield return new WaitForSecondsRealtime(1.5f);
-            Check("pause button", MegaPixel.ApplicationManagement.MP_ApplicationManager.IsPaused);
+            Func<bool> paused = () => MegaPixel.ApplicationManagement.MP_ApplicationManager.IsPaused;
+            Func<bool> inOptions = () => MP_MenuNavigationManager.GetOpenedMenu() != null && MP_MenuNavigationManager.GetOpenedMenu().GetPathToRoot().Any(m => m is HD_OptionsMenu && m.State == MP_Menu.MenuState.Open);
+            Check("typing in another window does not reach the game", Rewired.ReInput.controllers.Keyboard.enabled == Application.isFocused && Rewired.ReInput.controllers.Mouse.enabled == Application.isFocused, $"focused={Application.isFocused}");
+            Set(false, upper: true); yield return new WaitForSecondsRealtime(1.5f);
+            Check("B pauses and opens the options", paused() && inOptions(), $"{MP_MenuNavigationManager.GetOpenedMenu()}");
+            Set(false); yield return new WaitForSecondsRealtime(1);
+            Check("letting go of B keeps them open", paused() && inOptions(), $"{MP_MenuNavigationManager.GetOpenedMenu()}");
+            yield return Tap(false, upper: true); yield return new WaitForSecondsRealtime(1);
+            Check("B again goes back to the pause menu", paused() && MP_MenuNavigationManager.IsMainMenuOpened(), $"{MP_MenuNavigationManager.GetOpenedMenu()}");
+            yield return Tap(false, upper: true); yield return new WaitForSecondsRealtime(1);
+            Check("and then to the game", !paused());
+            HD_GameManager.Pause(); yield return new WaitForSecondsRealtime(1.5f);
             yield return Menu("pause menu");
             HD_GameManager.Resume();
             yield return new WaitForSecondsRealtime(1);

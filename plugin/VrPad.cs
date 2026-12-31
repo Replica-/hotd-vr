@@ -67,6 +67,18 @@ namespace HotdVrPlus
             now["Start"] = On(l.Menu);
             now["Left Stick X"] = Dead(l.Stick.x); now["Left Stick Y"] = Dead(l.Stick.y);
             now["Right Stick X"] = Dead(r.Stick.x); now["Right Stick Y"] = Dead(r.Stick.y);
+            ignored.RemoveWhere(name => now[name] == 0);
+            foreach (var name in ignored) now[name] = 0;
+        }
+
+        private static readonly HashSet<string> ignored = new HashSet<string>();
+
+        /// <summary>The button that opened a menu would also work that menu when it is let go. It counts again after that.</summary>
+        public static void IgnoreHeld()
+        {
+            Sample();
+            foreach (var name in now.Keys.ToArray())
+                if (now[name] != 0) { ignored.Add(name); now[name] = before[name] = 0; }
         }
 
         private static float On(bool pressed) => pressed ? 1 : 0;
@@ -112,6 +124,7 @@ namespace HotdVrPlus
         /// <summary>Once per frame, before the game's own scripts.</summary>
         public static void TellListeners()
         {
+            KeepToWindow();
             foreach (var l in listeners.ToArray())
             {
                 if (!Mine(l.Player)) continue;
@@ -123,6 +136,16 @@ namespace HotdVrPlus
                 try { l.Tell(default); }
                 catch (Exception e) { Plugin.Log.LogError("A menu could not handle a button: " + e); }
             }
+        }
+
+        /// <summary>The game keeps running behind other windows in VR, so what is typed or clicked in those must not reach it.</summary>
+        private static void KeepToWindow()
+        {
+            if (!ReInput.isReady) return;
+            var keyboard = ReInput.controllers.Keyboard; var mouse = ReInput.controllers.Mouse;
+            bool ours = Application.isFocused;
+            if (keyboard != null && keyboard.enabled != ours) keyboard.enabled = ours;
+            if (mouse != null && mouse.enabled != ours) mouse.enabled = ours;
         }
 
         private static void Listen(Player player, Action<InputActionEventData> tell, InputActionEventType when, int action)

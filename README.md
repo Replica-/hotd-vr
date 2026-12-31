@@ -31,13 +31,13 @@ These are the defaults. Every button can be changed in the game's options, on th
 | Action | Default |
 | --- | --- |
 | Fire | Gun hand trigger |
-| Reload, or eject the clip | Gun hand lower button |
-| Cock the gun | Gun hand upper button, or pull the slide with the other hand |
+| Reload, or eject the clip | Gun hand lower button (A) |
+| Pause and open the options | Gun hand upper button (B) |
+| Cock the gun | Other hand upper button, or pull the slide with the other hand |
 | Next / previous weapon | Gun hand stick right / left |
 | Change gun version | Gun hand stick up |
 | Grab (foregrip, clip, slide) | Other hand grip |
 | Flashlight | Other hand lower button |
-| Pause | Other hand upper button |
 | Pick a weapon directly | Not set |
 
 **Aim down the sights** by raising the gun to your eye. Shots then land where the sights point, the laser
@@ -74,7 +74,7 @@ Two rows on the VR tab trade looks for speed:
 - **Sharpness**: the size of the headset picture, on top of the SteamVR setting.
 
 Measured on a Vive Pro 2 at 90 Hz, 1880x1880 pixels per eye, RTX 3080 and Ryzen 7 5800X, at the start of level 1:
-44 fps with everything drawn twice, 49 on Full, 87 on Fast and 90 on Fastest (measured on version 0.2). A game that misses 90 is held at 45 by
+looking at the open scene it ran at 45 fps on Full, 47 on Fast and 83 on Fastest. A game that misses 90 is held at 45 by
 SteamVR's Motion Smoothing, which is why small savings can make a big jump.
 
 ## What comes from others

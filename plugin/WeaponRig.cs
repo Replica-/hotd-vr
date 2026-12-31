@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using MegaPixel.ApplicationManagement;
 using UnityEngine;
@@ -267,7 +268,7 @@ namespace HotdVrPlus
         public void HandleButtons(HD_Player player, Func<bool> autoReloadDue)
         {
             var weapon = Current;
-            if (Bindings.Down(VrAction.Pause)) { HD_GameManager.Pause(); return; }
+            if (Bindings.Down(VrAction.Pause)) { if (HD_GameManager.Pause()) { VrPad.IgnoreHeld(); StartCoroutine(OpenOptions()); } return; }
 
             bool offScreen = PointsOffScreen();
             bool shared = Bindings.Get(VrAction.Reload) == Bindings.Get(VrAction.Fire);
@@ -295,6 +296,21 @@ namespace HotdVrPlus
             else if (Bindings.Down(VrAction.SelectGrenadeLauncher)) Switch(() => player.HandleWeaponSelection(WeaponType.GrenadeLauncher));
             else if (Bindings.Down(VrAction.SelectStakeGun)) Switch(() => player.HandleWeaponSelection(WeaponType.StakeGun));
             if (Bindings.Down(VrAction.Flashlight)) player.ToggleFlashlight();
+        }
+
+        /// <summary>Straight to the options. Going back from there leads to the pause menu.</summary>
+        private static IEnumerator OpenOptions()
+        {
+            float until = Time.unscaledTime + 3;
+            while (Time.unscaledTime < until && MP_ApplicationManager.IsPaused)
+            {
+                yield return null;
+                // The menu opens itself first; before that it ignores requests.
+                if (!MP_MenuNavigationManager.IsMainMenuOpened() || MP_MenuNavigationManager.GetOpenedMenu().State != MP_Menu.MenuState.Open) continue;
+                var options = MP_MenuNavigationManager.GetOpenedMenu().NavigationManager.GetComponentInChildren<HD_OptionsMenu>(true);
+                if (options != null) options.Open();
+                yield break;
+            }
         }
 
         private static void Switch(Action how)

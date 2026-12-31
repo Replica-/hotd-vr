@@ -102,6 +102,18 @@ namespace HotdVrPlus
             return false;
         }
 
+        // The flat game's crosshair does not follow the gun. The game has its own switch for it, which it sets in these two places.
+        [HarmonyPatch(typeof(HD_Crosshair), "Awake"), HarmonyPostfix]
+        private static void CrosshairPostfix(Canvas ___crosshairCanvas) => HideCrosshair(___crosshairCanvas);
+
+        [HarmonyPatch(typeof(HD_Crosshair), "onSettingsChanged"), HarmonyPostfix]
+        private static void CrosshairSettingsPostfix(Canvas ___crosshairCanvas) => HideCrosshair(___crosshairCanvas);
+
+        private static void HideCrosshair(Canvas canvas)
+        {
+            if (WeaponRig.Instance != null && canvas != null) canvas.enabled = false;
+        }
+
         // The stick would otherwise drag an invisible crosshair around, which can turn shots into reloads.
         [HarmonyPatch(typeof(HD_Player), "HandleAiming"), HarmonyPrefix]
         private static bool HandleAimingPrefix(HD_Player __instance) =>

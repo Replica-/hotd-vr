@@ -206,6 +206,7 @@ namespace HotdVrPlus
             {
                 case VrAction.Reload: return "Reload / eject clip";
                 case VrAction.ReleaseSlide: return "Cock gun";
+                case VrAction.Pause: return "Pause / options";
                 case VrAction.Grab: return "Grab with other hand";
                 case VrAction.NextVersion: return "Change gun version";
                 default: return Sentence(action);
