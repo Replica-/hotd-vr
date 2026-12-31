@@ -1,0 +1,17 @@
+<Project>
+  <PropertyGroup>
+    <GameDir Condition="'$(GameDir)' == ''">D:\SteamLibrary\steamapps\common\THE HOUSE OF THE DEAD Remake</GameDir>
+    <Managed>$(GameDir)\The House of the Dead Remake_Data\Managed</Managed>
+    <!-- The VR injector is packed inside TheHouseOfTheDead_VR.dll; build.ps1 unpacks it here to compile against. -->
+    <InjectorDll>$(MSBuildThisFileDirectory)build\ref\UnityVR_Bepinex_post2020_x64.dll</InjectorDll>
+    <TargetFramework>net472</TargetFramework>
+    <!-- Compile against the game's own framework, so no targeting pack has to be downloaded. -->
+    <FrameworkPathOverride>$(Managed)</FrameworkPathOverride>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+    <LangVersion>latest</LangVersion>
+    <DebugType>none</DebugType>
+    <Optimize>true</Optimize>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+</Project>

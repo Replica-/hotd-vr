@@ -1,0 +1,492 @@
+using System;
+using System.Collections.Generic;
+using MegaPixel.ApplicationManagement;
+using UnityEngine;
+using UnityVRPlugin.patches;
+
+namespace HotdVrPlus
+{
+    /// <summary>
+    /// Holds the gun in the player's hand: aim, two-handed steadying, gestures, recoil and moving parts.
+    /// Aim lives on this transform. Recoil is applied to a child, so it never moves the aim.
+    /// </summary>
+    public class WeaponRig : MonoBehaviour
+    {
+        private class Feel
+        {
+            public string File;
+            public float Kick, Climb, Strength, Seconds;
+        }
+
+        private static readonly Dictionary<WeaponType, Feel> Feels = new Dictionary<WeaponType, Feel>
+        {
+            [WeaponType.Pistol] = new Feel { File = "pistol", Kick = .022f, Climb = 9f, Strength = .65f, Seconds = .06f },
+            [WeaponType.AssaultRifle] = new Feel { File = "assaultrifle", Kick = .012f, Climb = 1.8f, Strength = .45f, Seconds = .04f },
+            [WeaponType.Crossbow] = new Feel { File = "crossbow", Kick = .010f, Climb = 2f, Strength = .5f, Seconds = .05f },
+            [WeaponType.GrenadeLauncher] = new Feel { File = "grenadelauncher", Kick = .050f, Climb = 13f, Strength = 1f, Seconds = .18f },
+            [WeaponType.StakeGun] = new Feel { File = "stakegun", Kick = .035f, Climb = 6f, Strength = .85f, Seconds = .12f },
+        };
+
+        public static readonly Dictionary<WeaponType, string[]> Versions = new Dictionary<WeaponType, string[]>
+        {
+            [WeaponType.Pistol] = new[] { "standard", "compact", "hunter" },
+            [WeaponType.AssaultRifle] = new[] { "standard", "cqb", "marksman" },
+            [WeaponType.Crossbow] = new[] { "standard", "scout", "tactical" },
+            [WeaponType.GrenadeLauncher] = new[] { "standard", "sawnoff", "heavy" },
+            [WeaponType.StakeGun] = new[] { "standard", "silver", "industrial" },
+        };
+
+        public static WeaponRig Instance;
+
+        // Read by the tests.
+        public WeaponType Shown { get; private set; } = WeaponType.Pistol;
+        public WeaponModel Model => models.TryGetValue(Shown, out var m) ? m : null;
+        public bool TwoHandHeld { get; private set; }
+        public Ray AimRay { get; private set; }
+        /// <summary>True while an eye is lined up behind the sights.</summary>
+        public bool Sighted { get; private set; }
+        /// <summary>What the sights are pointing at.</summary>
+        public Vector3 SightPoint { get; private set; }
+
+        private const float GrabRadius = 0.16f;
+        private readonly Dictionary<WeaponType, WeaponModel> models = new Dictionary<WeaponType, WeaponModel>();
+        private readonly Dictionary<WeaponType, string> loaded = new Dictionary<WeaponType, string>();
+        private Transform recoil;
+        private LineRenderer beam;
+        private Transform dot;
+        private Material laserMaterial;
+
+        private Quaternion settled = Quaternion.identity, previousSettled = Quaternion.identity;
+        private bool hasPose, offGripWas, stickArmed = true, tiltArmed = true;
+        private int filterFrame = -1;
+        private float twoHandBlend, tiltTime, kick, climb, slide, reloadTime = 1f, drumAngle, drumTarget;
+        private bool wasReloading;
+        private float nextMaterialTry;
+
+        public static void Create(Transform holder)
+        {
+            Instance = new GameObject("VrPlusRig").AddComponent<WeaponRig>();
+            Instance.transform.SetParent(holder, false);
+            Instance.Init();
+        }
+
+        private void Init()
+        {
+            recoil = new GameObject("Recoil").transform;
+            recoil.SetParent(transform, false);
+            if (Plugin.CustomModels.Value)
+            {
+                foreach (var type in Feels.Keys) LoadVersion(type);
+            }
+            CreateLaser();
+            HideReplacedModels();
+            Application.onBeforeRender += PlaceForRender;
+            Plugin.Log.LogInfo($"Ready with {models.Count} of {Feels.Count} new weapon models.");
+        }
+
+        /// <summary>Loads the version chosen in the settings. Only one per weapon is kept in memory.</summary>
+        private void LoadVersion(WeaponType type)
+        {
+            string version = Plugin.Version[type].Value;
+            loaded[type] = version;   // also when it fails, so a missing file is not retried every frame
+            string file = Feels[type].File + (version == "standard" ? "" : "_" + version);
+            try
+            {
+                var model = WeaponModel.Load(Plugin.ModelDir, file, recoil);
+                model.Root.SetActive(false);
+                if (models.TryGetValue(type, out var old)) old.Destroy();
+                models[type] = model;
+                nextMaterialTry = 0;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning($"Could not load {file}, keeping the gun as it was: {e.Message}");
+            }
+        }
+
+        private void OnDestroy()
+        {
+            Application.onBeforeRender -= PlaceForRender;
+            if (Instance == this) Instance = null;
+        }
+
+        /// <summary>Hides only the original guns we have a replacement for.</summary>
+        public void HideReplacedModels()
+        {
+            Hide(WeaponType.Pistol, GamePatches.pistol);
+            Hide(WeaponType.AssaultRifle, GamePatches.assaultrifle);
+            Hide(WeaponType.Crossbow, GamePatches.crossbow);
+            Hide(WeaponType.GrenadeLauncher, GamePatches.grenadelauncher);
+            Hide(WeaponType.StakeGun, GamePatches.stakegun);
+        }
+
+        private void Hide(WeaponType type, GameObject original)
+        {
+            if (original == null || !models.ContainsKey(type)) return;
+            foreach (var r in original.GetComponentsInChildren<Renderer>(true)) r.enabled = false;
+        }
+
+        // ---------------------------------------------------------------- per frame
+
+        private static HD_Player Player => HD_Player.Player1;
+        private static HD_Weapon Current =>
+            Player != null && Player.WeaponHolder != null ? Player.WeaponHolder.CurrentWeapon : null;
+
+        /// <summary>True only while the player can actually shoot; menus and cutscenes keep their normal controls.</summary>
+        public static bool InPlay =>
+            Current != null && HD_GameManager.Instance != null && HD_GameManager.PlayerInputEnabled
+            && !MP_ApplicationManager.IsPaused && !HD_Cutscene.IsCutsceneActive && HD_ReadyCheckPanel.PlayersReady
+            && Player.HealthScript != null && !Player.HealthScript.HasDied;
+
+        private void Update()
+        {
+            var weapon = Current;
+            var type = weapon != null ? Player.WeaponHolder.CurrentWeaponType : WeaponType.Pistol;
+            if (loaded.TryGetValue(type, out var version) && version != Plugin.Version[type].Value) LoadVersion(type);
+            Show(type);
+
+            // Checked once a second: the game can unload its shader between levels, and searching for it is slow.
+            if (Model != null && Time.unscaledTime > nextMaterialTry)
+            {
+                nextMaterialTry = Time.unscaledTime + 1f;
+                if (!Model.HasFullMaterial && !WeaponModel.TryUpgrade(models.Values) && Model.MaterialLost)
+                    foreach (var m in models.Values) m.UseBasic();
+            }
+
+            bool left = HandInput.GunIsLeft;
+            var gunHand = HandInput.Read(left);
+            var offHand = HandInput.Read(!left);
+            bool inPlay = InPlay;
+
+            UpdateOffHand(offHand, weapon, inPlay, left);
+            if (inPlay)
+            {
+                UpdateStick(gunHand.Stick);
+                UpdateTilt(weapon, gunHand.Trigger);
+            }
+            else
+            {
+                stickArmed = false;   // a held stick must return to centre after a menu before it switches weapon
+                tiltTime = 0;
+            }
+            Animate(weapon, gunHand.Trigger);
+        }
+
+        private void LateUpdate()
+        {
+            Place();
+            UpdateLaser();
+        }
+
+        private void PlaceForRender()
+        {
+            if (this == null) return;
+            Place();          // the controllers are re-read just before rendering
+            UpdateLaser();
+        }
+
+        private void Show(WeaponType type)
+        {
+            if (type == Shown && (Model == null || Model.Root.activeSelf)) return;
+            foreach (var pair in models) pair.Value.Root.SetActive(pair.Key == type);
+            Shown = type;
+            TwoHandHeld = false;
+            kick = climb = slide = 0;
+            reloadTime = 1f;
+            wasReloading = false;
+        }
+
+        // ---------------------------------------------------------------- aim
+
+        private Quaternion HandRotation()
+        {
+            // The VR mod points guns along the hand's -up axis; GripAngle adjusts from there.
+            return transform.parent.rotation * Quaternion.Euler(90f - Plugin.GripAngle.Value, 0f, 0f);
+        }
+
+        private void Place()
+        {
+            var hand = transform.parent;
+            if (hand == null) return;
+            Quaternion target = HandRotation();
+
+            var off = HandInput.Hand(!HandInput.GunIsLeft);
+            float dt = Time.unscaledDeltaTime;
+            bool newFrame = filterFrame != Time.frameCount;
+            if (newFrame) twoHandBlend = Mathf.MoveTowards(twoHandBlend, TwoHandHeld ? 1f : 0f, dt / 0.12f);
+
+            if (twoHandBlend > 0f && off != null && Model != null)
+            {
+                Vector3 fore = Model.Anchor("foregrip");
+                Vector3 toOff = off.position - hand.position;
+                // Pistols are cupped, not steered: the hands are too close together to give a direction.
+                if (fore.z > 0.12f && toOff.sqrMagnitude > 0.01f)
+                {
+                    var steered = Quaternion.FromToRotation(target * fore, toOff) * target;
+                    if (Quaternion.Angle(steered, target) < 60f)
+                        target = Quaternion.Slerp(target, steered, twoHandBlend);
+                }
+            }
+
+            // Filter from the same starting point for both passes of a frame, so it is applied once.
+            if (newFrame) { previousSettled = settled; filterFrame = Time.frameCount; }
+            float smoothing = Mathf.Clamp01(Plugin.Smoothing.Value * (1f + 0.5f * twoHandBlend + (Sighted ? 0.6f : 0f)));
+            if (!hasPose || smoothing <= 0f) settled = target;
+            else
+            {
+                float speed = Mathf.InverseLerp(0.3f, 4f, Quaternion.Angle(previousSettled, target));
+                float rate = Mathf.Lerp(Mathf.Lerp(60f, 9f, smoothing), 150f, speed);
+                settled = Quaternion.Slerp(previousSettled, target, 1f - Mathf.Exp(-rate * dt));
+            }
+            hasPose = true;
+
+            transform.SetPositionAndRotation(hand.position, settled);
+            recoil.localPosition = new Vector3(0, 0, -kick);
+            recoil.localRotation = Quaternion.Euler(-climb, 0, 0);
+            Vector3 muzzle = Model != null ? Model.Anchor("muzzle") : Vector3.zero;
+            Vector3 from = transform.TransformPoint(muzzle);
+            Sighted = Plugin.SightAim.Value && Model != null && EyeBehindSights();
+            AimRay = new Ray(from, Sighted ? SightedDirection(from, muzzle.z) : transform.forward);
+        }
+
+        private bool EyeBehindSights()
+        {
+            Vector3 sight = Model.Anchor("sight");
+            float reach = Sighted ? 0.045f : 0.03f;   // easier to stay lined up than to become lined up
+            foreach (var eye in HandInput.Eyes())
+            {
+                Vector3 p = transform.InverseTransformPoint(eye) - sight;
+                if (p.z < -0.02f && p.z > -0.75f && new Vector2(p.x, p.y).magnitude < reach) return true;
+            }
+            return false;
+        }
+
+        /// <summary>The sights sit above the barrel, so turn the shot slightly to land where they point.</summary>
+        private Vector3 SightedDirection(Vector3 from, float muzzleZ)
+        {
+            var line = new Ray(transform.TransformPoint(Model.Anchor("sight")), transform.forward);
+            float distance = 40f;
+            var weapon = Current;
+            if (weapon != null && Physics.Raycast(line, out var hit, weapon.Range, weapon.TargetLayer.Mask, QueryTriggerInteraction.Ignore))
+                distance = hit.distance;
+            SightPoint = line.GetPoint(distance);
+            // Something touching the muzzle would need an absurd angle; shoot straight instead.
+            float clear = (muzzleZ - Model.Anchor("sight").z) * transform.lossyScale.z + 0.3f;
+            return distance > clear ? (SightPoint - from).normalized : transform.forward;
+        }
+
+        /// <summary>The ray for a shot. Starts further back when an enemy is already closer than the muzzle.</summary>
+        public Ray ShotRay(HD_Weapon weapon)
+        {
+            var ray = AimRay;
+            Vector3 muzzle = Model != null ? Model.Anchor("muzzle") : Vector3.zero;
+            Vector3 behind = transform.TransformPoint(new Vector3(muzzle.x, muzzle.y, -0.25f));
+            float length = Vector3.Distance(behind, ray.origin) + 0.02f;
+            if (Physics.Raycast(behind, ray.direction, out var hit, length, weapon.TargetLayer.Mask, QueryTriggerInteraction.Ignore)
+                && HD_HitPoint.FindAttackable(hit.collider) != null)
+                ray.origin = behind;
+            return ray;
+        }
+
+        // ---------------------------------------------------------------- gestures
+
+        private void UpdateOffHand(HandState state, HD_Weapon weapon, bool inPlay, bool gunIsLeft)
+        {
+            bool grip = offGripWas ? state.Grip > 0.35f : state.Grip > 0.6f;
+            bool pressed = grip && !offGripWas;
+            offGripWas = grip;
+            if (!grip) { TwoHandHeld = false; return; }
+            var off = HandInput.Hand(!gunIsLeft);
+            if (!pressed || off == null || Model == null) return;
+
+            float toMag = Vector3.Distance(off.position, transform.TransformPoint(Model.Anchor("mag")));
+            float toFore = Vector3.Distance(off.position, transform.TransformPoint(Model.Anchor("foregrip")));
+            bool wantsReload = Plugin.HandReload.Value && inPlay && NeedsReload(weapon) && toMag < GrabRadius;
+            // Both can be in reach. The nearer one wins, except on the pistol where they overlap.
+            if (wantsReload && (toMag <= toFore || Shown == WeaponType.Pistol)) Reload();
+            else if (Plugin.TwoHanded.Value && toFore < GrabRadius)
+            {
+                TwoHandHeld = true;
+                HandInput.Pulse(!gunIsLeft, 0.25f, 0.03f);
+            }
+        }
+
+        private void UpdateStick(Vector2 stick)
+        {
+            float x = Mathf.Abs(stick.x), y = Mathf.Abs(stick.y);
+            if (x < 0.3f && y < 0.3f) { stickArmed = true; return; }
+            if (!stickArmed) return;
+            if (Plugin.StickSwitch.Value && x > 0.7f && x > y * 1.5f)
+                Player.HandleWeaponSwitching(stick.x > 0 ? 1 : -1);
+            else if (Plugin.StickVersion.Value && y > 0.7f && y > x * 1.5f && Model != null)
+            {
+                var all = Versions[Shown];
+                int next = Array.IndexOf(all, Plugin.Version[Shown].Value) + (stick.y > 0 ? 1 : -1);
+                Plugin.Version[Shown].Value = all[(next + all.Length) % all.Length];   // also saves the choice
+            }
+            else return;
+            stickArmed = false;
+            HandInput.Pulse(HandInput.GunIsLeft, 0.3f, 0.03f);
+        }
+
+        private void UpdateTilt(HD_Weapon weapon, float trigger)
+        {
+            if (!Plugin.TiltReload.Value) return;
+            float down = -Mathf.Asin(Mathf.Clamp(transform.forward.y, -1f, 1f)) * Mathf.Rad2Deg;
+            if (down < Plugin.TiltAngle.Value - 15f) { tiltArmed = true; tiltTime = 0; return; }
+            if (!tiltArmed || down < Plugin.TiltAngle.Value || trigger > 0.2f || !NeedsReload(weapon)) { tiltTime = 0; return; }
+            tiltTime += Time.deltaTime;
+            if (tiltTime < 0.1f) return;
+            tiltArmed = false;
+            Reload();
+        }
+
+        private static bool NeedsReload(HD_Weapon w) => w != null && !w.IsReloading && w.Ammo < w.MagazineSize;
+
+        private void Reload()
+        {
+            Player.HandleReloading();
+            HandInput.Pulse(!HandInput.GunIsLeft, 0.4f, 0.05f);
+        }
+
+        // ---------------------------------------------------------------- feel
+
+        public void OnFired(HD_Weapon weapon)
+        {
+            if (!Feels.TryGetValue(weapon.WeaponType, out var feel)) return;
+            float brace = TwoHandHeld ? 0.6f : 1f;
+            kick = Mathf.Min(kick + feel.Kick * brace * Plugin.RecoilAmount.Value, feel.Kick * 2f);
+            climb = Mathf.Min(climb + feel.Climb * brace * Plugin.RecoilAmount.Value, feel.Climb * 2f);
+            slide = 1f;
+            drumTarget += 60f;
+            if (!Plugin.HapticsOn.Value) return;
+            HandInput.Pulse(HandInput.GunIsLeft, feel.Strength, feel.Seconds);
+            if (TwoHandHeld) HandInput.Pulse(!HandInput.GunIsLeft, feel.Strength * 0.6f, feel.Seconds);
+        }
+
+        public void OnDryFire()
+        {
+            if (Plugin.HapticsOn.Value) HandInput.Pulse(HandInput.GunIsLeft, 0.2f, 0.015f);
+        }
+
+        private void Animate(HD_Weapon weapon, float trigger)
+        {
+            float dt = Time.deltaTime;
+            kick = Mathf.Lerp(kick, 0f, 1f - Mathf.Exp(-14f * dt));
+            climb = Mathf.Lerp(climb, 0f, 1f - Mathf.Exp(-11f * dt));
+            slide = Mathf.MoveTowards(slide, 0f, dt / 0.09f);
+            drumAngle = Mathf.MoveTowards(drumAngle, drumTarget, 500f * dt);
+            if (drumAngle >= 360f && drumTarget >= 360f) { drumAngle -= 360f; drumTarget -= 360f; }
+
+            bool reloading = weapon != null && weapon.IsReloading;
+            if (reloading && !wasReloading) reloadTime = 0f;
+            wasReloading = reloading;
+            float length = weapon != null ? Mathf.Max(weapon.ReloadTime, 0.1f) : 1f;
+            reloadTime = reloading ? Mathf.Min(reloadTime + dt / length, 0.98f) : 1f;
+
+            var model = Model;
+            if (model == null) return;
+            bool empty = weapon != null && weapon.Ammo <= 0;
+
+            Rotate(model, "trigger", Quaternion.Euler(Mathf.Clamp01(trigger) * 18f, 0, 0));
+            // The slide and bolt stay locked back while the gun is empty.
+            float back = Mathf.Max(slide, empty ? 1f : 0f);
+            Shift(model, "slide", new Vector3(0, 0, -0.034f * back));
+            Shift(model, "bolt", new Vector3(0, 0, -0.045f * back));
+            Rotate(model, "hammer", Quaternion.Euler(-28f * back, 0, 0));
+            Rotate(model, "drum", Quaternion.Euler(0, 0, drumAngle));
+            Rotate(model, "gauge", Quaternion.Euler(-120f + 240f * Fill(weapon), 0, 0));
+
+            // Magazine drops out in the first half of the reload and is pushed home in the second.
+            float gone = reloadTime >= 1f ? 0f : 1f - Mathf.Abs(reloadTime * 2f - 1f);
+            Shift(model, "mag", new Vector3(0, -0.16f * Mathf.SmoothStep(0, 1, gone), -0.03f * gone));
+
+            // The bolt or stake is only there while one is loaded and ready.
+            bool chambered = weapon == null || (weapon.Ammo > 0 && weapon.IsReady && !reloading);
+            var round = model.Part("round");
+            if (round != null) round.gameObject.SetActive(chambered);
+            var cord = model.Part("string");
+            if (cord != null) cord.localScale = new Vector3(1, 1, chambered ? 1f : 0.05f);
+        }
+
+        private static float Fill(HD_Weapon w) => w == null || w.MagazineSize <= 0 ? 1f : (float)w.Ammo / w.MagazineSize;
+
+        private static void Shift(WeaponModel m, string part, Vector3 by)
+        {
+            var t = m.Part(part);
+            if (t != null) t.localPosition = m.Pivots[part] + by;
+        }
+
+        private static void Rotate(WeaponModel m, string part, Quaternion by)
+        {
+            var t = m.Part(part);
+            if (t != null) t.localRotation = by;
+        }
+
+        // ---------------------------------------------------------------- laser
+
+        private void CreateLaser()
+        {
+            var shader = Shader.Find("HDRP/Unlit") ?? Shader.Find("Sprites/Default") ?? Shader.Find("UI/Default");
+            if (shader == null) { Plugin.Log.LogWarning("No unlit shader found, so the laser is off."); return; }
+            laserMaterial = new Material(shader) { name = "VrPlus_Laser" };
+            var red = new Color(1f, 0.04f, 0.03f, 1f);
+            foreach (var p in new[] { "_UnlitColor", "_Color", "_BaseColor" })
+                if (laserMaterial.HasProperty(p)) laserMaterial.SetColor(p, red);
+
+            var beamObject = new GameObject("LaserBeam");
+            beamObject.transform.SetParent(transform, false);
+            beam = beamObject.AddComponent<LineRenderer>();
+            beam.sharedMaterial = laserMaterial;
+            beam.startColor = beam.endColor = red;
+            beam.startWidth = beam.endWidth = 0.002f;
+            beam.positionCount = 2;
+            beam.useWorldSpace = true;
+            beam.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+            var ball = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            Destroy(ball.GetComponent<Collider>());
+            ball.name = "LaserDot";
+            ball.transform.SetParent(transform, false);
+            var r = ball.GetComponent<MeshRenderer>();
+            r.sharedMaterial = laserMaterial;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            dot = ball.transform;
+        }
+
+        private void UpdateLaser()
+        {
+            if (beam == null) return;
+            var mode = Plugin.Laser.Value;
+            var weapon = Current;
+            if (Sighted && InPlay)
+            {
+                // Down the sights the laser would only be in the way. Optics get their aiming dot instead.
+                beam.enabled = false;
+                bool optic = Model.Anchors.ContainsKey("optic");
+                dot.gameObject.SetActive(optic);
+                if (optic) PlaceDot(SightPoint, transform.forward, 0.004f);
+                return;
+            }
+            bool on = mode != LaserMode.Off && InPlay;
+            Vector3 end = AimRay.GetPoint(40f);
+            bool landed = on && Physics.Raycast(AimRay, out var hit, weapon.Range, weapon.TargetLayer.Mask, QueryTriggerInteraction.Ignore)
+                          && Use(hit.point, ref end);
+            dot.gameObject.SetActive(landed);
+            beam.enabled = on && mode == LaserMode.Beam;
+            if (landed) PlaceDot(end, AimRay.direction, 0.007f);
+            if (beam.enabled) { beam.SetPosition(0, AimRay.origin); beam.SetPosition(1, end); }
+        }
+
+        private void PlaceDot(Vector3 at, Vector3 direction, float apparent)
+        {
+            dot.position = at - direction * 0.01f;
+            // Same apparent size at any range.
+            float size = Mathf.Clamp(Vector3.Distance(AimRay.origin, at) * apparent, 0.004f, 0.2f);
+            Vector3 s = transform.lossyScale;
+            dot.localScale = new Vector3(size / s.x, size / s.y, size / s.z);
+        }
+
+        private static bool Use(Vector3 point, ref Vector3 end) { end = point; return true; }
+    }
+}

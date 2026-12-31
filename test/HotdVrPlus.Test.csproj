@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>HotdVrPlus.Test</AssemblyName>
+    <RootNamespace>HotdVrPlus.Test</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(Managed)\com.rlabrecque.steamworks.net.dll" Private="false" />
+    <Reference Include="..\build\HotdVrPlus\HotdVrPlus.dll" Private="false" />
+  </ItemGroup>
+</Project>
