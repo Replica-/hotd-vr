@@ -7,9 +7,6 @@ using BepInEx;
 using HarmonyLib;
 using MegaPixel.SaveLoadSystem;
 using UnityEngine;
-using UnityEngine.SpatialTracking;
-using UnityVR_Bepinex.input;
-using UnityVRPlugin.patches;
 
 namespace HotdVrPlus.Test
 {
@@ -42,8 +39,15 @@ namespace HotdVrPlus.Test
             HandInput.Read = isLeft => hands[isLeft];
             HandInput.Pulse = (isLeft, s, t) => pulses.Add((isLeft, s, t));
             HandInput.Present = () => true;
-            HandInput.Eyes = () => eyes();
-            HandInput.Head = () => HD_PlayerCamera.GetCamera() != null ? HD_PlayerCamera.GetCamera().transform : null;
+            if (Only == "vr") Performance.Enabled = Environment.GetEnvironmentVariable("HOTD_TEST_PERF") != "0";
+            else
+            {
+                Plugin.StartHeadset = () => true;   // no headset, but everything else
+                VrRig.Tracking = false;
+                if (Only == "pad") HandInput.Headset = () => true;   // draw as if the headset were on
+                HandInput.Eyes = () => eyes();
+                HandInput.Head = () => HD_PlayerCamera.GetCamera() != null ? HD_PlayerCamera.GetCamera().transform : null;
+            }
             var config = Plugin.Reloading.ConfigFile;
             config.SaveOnConfigSet = false;
             foreach (var key in config.Keys) config[key].BoxedValue = config[key].DefaultValue;
@@ -54,6 +58,7 @@ namespace HotdVrPlus.Test
         /// <summary>Loading is sliced between frames. The game resets these, so hold them until we are in play.</summary>
         private void Update()
         {
+            if (Only == "vr") return;   // as in real play
             if (WeaponRig.InPlay) { Application.targetFrameRate = Only == "speed" || Only == "profile" || Only == "scripts" ? -1 : 90; return; }
             Application.backgroundLoadingPriority = ThreadPriority.High;
             QualitySettings.asyncUploadTimeSlice = 33;
@@ -82,6 +87,9 @@ namespace HotdVrPlus.Test
             }
             // Zombies hit whenever they like, which shakes the camera and refills the gun. Only planned hits count.
             public static bool AllowHits;
+            // Clearing the first enemies starts the next cutscene, in the middle of a check.
+            public static bool HoldCutscenes;
+            [HarmonyPatch(typeof(HD_Cutscene), "StartCutscene"), HarmonyPrefix] static bool Later() => !HoldCutscenes;
             [HarmonyPatch(typeof(HD_PlayerHealth), "TakeDamage", typeof(HD_Attack), typeof(int), typeof(bool)), HarmonyPrefix]
             static bool NoStrayHits() => AllowHits;
             [HarmonyPatch(typeof(HD_RaycastWeapon), "handleFiring"), HarmonyPrefix] static void Shot(Ray _aim) => lastShot = _aim;
@@ -94,18 +102,20 @@ namespace HotdVrPlus.Test
         {
             if (!ok) failures++;
             Note($"{(ok ? "PASS" : "FAIL")} {what}{(detail == "" ? "" : "  [" + detail + "]")}");
+            if (!ok && MP_LevelLoader.Instance != null)
+                Note($"     then: play={WeaponRig.InPlay} died={HD_Player.Player1?.HealthScript?.HasDied} paused={MegaPixel.ApplicationManagement.MP_ApplicationManager.IsPaused} time x{Time.timeScale} {State()}");
         }
 
         private static void Finish(string why)
         {
             Note($"DONE failures={failures} {why}");
             Application.Quit(failures);
-            System.Diagnostics.Process.GetCurrentProcess().Kill();   // the VR mod can hang a normal quit
+            if (Only != "vr") System.Diagnostics.Process.GetCurrentProcess().Kill();   // the headset wants a proper goodbye
         }
 
         private IEnumerator Watchdog()
         {
-            yield return new WaitForSecondsRealtime(Only == "speed" ? 330 : 200);
+            yield return new WaitForSecondsRealtime(Only == "speed" ? 330 : Only == "vr" ? 280 : 200);
             failures++;
             Finish("timed out");
         }
@@ -196,7 +206,7 @@ namespace HotdVrPlus.Test
 
         private static void Shoot(Vector3 from, Vector3 at, string file, float fov)
         {
-            var go = new GameObject("UnityVRCamera");   // the VR mod blanks every camera it does not know by name
+            var go = new GameObject("TestCamera");
             var cam = go.AddComponent<Camera>();
             var rt = new RenderTexture(1280, 720, 24);
             cam.targetTexture = rt; cam.fieldOfView = fov; cam.nearClipPlane = 0.02f;
@@ -217,9 +227,8 @@ namespace HotdVrPlus.Test
         {
             yield return Until(() => WeaponRig.Instance != null, 60, "weapon rig");
             var rig = WeaponRig.Instance;
-            right = VRInputManager.RightHand.transform; left = VRInputManager.LeftHand.transform;
-            foreach (var hand in new[] { right, left })
-                foreach (var driver in hand.GetComponents<TrackedPoseDriver>()) driver.enabled = false;
+            if (Only == "vr") { yield return InHeadset(); yield break; }
+            right = VrRig.Instance.RightHand; left = VrRig.Instance.LeftHand;
 
             foreach (WeaponType type in Enum.GetValues(typeof(WeaponType)))
             {
@@ -228,11 +237,8 @@ namespace HotdVrPlus.Test
                     && models[type].Anchor("muzzle").z > 0.1f,
                     models.ContainsKey(type) ? string.Join(",", models[type].Parts.Keys.ToArray()) : "missing");
             }
-            var originals = new[] { GamePatches.pistol, GamePatches.assaultrifle, GamePatches.crossbow, GamePatches.grenadelauncher, GamePatches.stakegun };
-            Check("original guns hidden", originals.Where(o => o != null)
-                .SelectMany(o => o.GetComponentsInChildren<Renderer>(true)).All(r => !r.enabled), $"{originals.Count(o => o != null)} originals");
-
             yield return EnterLevel();
+            if (Only == "pad") { yield return PadInLevel(); yield break; }
             yield return Controls(rig);
             MP_LevelLoader.Instance.LoadMainMenu();
             yield return null;
@@ -240,6 +246,79 @@ namespace HotdVrPlus.Test
             yield return new WaitForSecondsRealtime(2);
             Check("guns survive leaving the level", WeaponRig.Instance == rig && !rig.Model.MaterialLost,
                 rig.Model.Root.GetComponentInChildren<MeshRenderer>().sharedMaterial.shader.name);
+        }
+
+        /// <summary>On the real headset: loads the level again and again, and times real frames.</summary>
+        private IEnumerator InHeadset()
+        {
+            var root = VrRig.Instance;
+            yield return new WaitForSecondsRealtime(2);
+            foreach (var node in new[] { UnityEngine.XR.XRNode.Head, UnityEngine.XR.XRNode.LeftHand, UnityEngine.XR.XRNode.RightHand })
+            {
+                var d = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(node);
+                Note($"     {node}: valid={d.isValid} name={d.name}");
+            }
+            Note($"     head in the room {root.Head.transform.position - root.transform.position} left {root.LeftHand.localPosition} right {root.RightHand.localPosition}");
+            // SteamVR shows nothing while the headset sleeps, and then nothing here means anything.
+            float wake = Time.realtimeSinceStartup + 100;
+            while (UnityEngine.XR.XRSettings.eyeTextureWidth == 0 && Time.realtimeSinceStartup < wake) yield return null;
+            Check("the headset is awake", UnityEngine.XR.XRSettings.eyeTextureWidth > 0);
+            if (UnityEngine.XR.XRSettings.eyeTextureWidth == 0) yield break;
+            yield return new WaitForSecondsRealtime(1);
+            Note($"     head {root.Head.transform.position - root.transform.position} from the middle");
+            Note($"SPEED headset active={UnityEngine.XR.XRSettings.isDeviceActive} device={UnityEngine.XR.XRSettings.loadedDeviceName} "
+                + $"eye={UnityEngine.XR.XRSettings.eyeTextureWidth}x{UnityEngine.XR.XRSettings.eyeTextureHeight} rate={UnityEngine.XR.XRDevice.refreshRate:0} speed changes={Performance.Enabled}");
+            // SteamVR keeps a picture size per game, which this copy does not get. Match the real one.
+            float size = float.TryParse(Environment.GetEnvironmentVariable("HOTD_TEST_EYE"), out float want) ? want / UnityEngine.XR.XRSettings.eyeTextureWidth : 1;
+            if (Performance.Enabled) Plugin.Sharpness.Value = size; else UnityEngine.XR.XRSettings.eyeTextureResolutionScale = size;
+            int loads = int.TryParse(Environment.GetEnvironmentVariable("HOTD_TEST_LOADS"), out int n) ? n : 3;
+            for (int i = 1; i <= loads; i++)
+            {
+                yield return EnterLevel();
+                Note($"SPEED level load {i} ok at {Time.realtimeSinceStartup:0}s");
+                if (i == 1 && loads <= 3)
+                {
+                    foreach (var c in Camera.allCameras) Note($"     camera {c.name} {c.pixelWidth}x{c.pixelHeight} stereo={c.stereoEnabled} target={(c.targetTexture != null ? c.targetTexture.name : "screen")} depth={c.depth}");
+                    Note($"     eye picture now {UnityEngine.XR.XRSettings.eyeTextureWidth}, scale {UnityEngine.XR.XRSettings.eyeTextureResolutionScale:0.00}");
+                    Note($"     head {HandInput.Head().position} looking {HandInput.Head().forward}; eyes apart {(HandInput.Eyes().Length == 2 ? Vector3.Distance(HandInput.Eyes()[0], HandInput.Eyes()[1]) * 1000 : 0):0.0} mm, scale {HandInput.Head().lossyScale.x}");
+                    foreach (var detail in (VrDetail[])Enum.GetValues(typeof(VrDetail)))
+                    {
+                        if (!Performance.Enabled && detail != VrDetail.Full) continue;
+                        Plugin.Detail.Value = detail;
+                        yield return RealFrames($"{detail}");
+                        // The window shows what the headset gets.
+                        ScreenCapture.CaptureScreenshot(Path.Combine(outDir, $"headset_{detail}.png"));
+                        yield return new WaitForSecondsRealtime(0.5f);
+                    }
+                    Plugin.Detail.Value = VrDetail.Fast;
+                }
+                MP_LevelLoader.Instance.LoadMainMenu();
+                yield return null;
+                yield return Progress(() => MP_LevelLoader.Instance.LevelIsFullyLoaded, 60, "back in the menu");
+                yield return new WaitForSecondsRealtime(1);
+            }
+        }
+
+        private static IEnumerator RealFrames(string what)
+        {
+            yield return new WaitForSecondsRealtime(2);
+            Note($"MARK {what} {DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}");
+            var frames = new List<float>(); var gpu = new List<float>(); var busy = new List<double>();
+            var clock = new System.Diagnostics.Stopwatch();
+            var end = new WaitForEndOfFrame();
+            float until = Time.realtimeSinceStartup + 6;
+            while (Time.realtimeSinceStartup < until)
+            {
+                clock.Restart();
+                yield return end;
+                busy.Add(clock.Elapsed.TotalMilliseconds);
+                yield return null;
+                frames.Add(Time.unscaledDeltaTime * 1000);
+                if (UnityEngine.XR.XRStats.TryGetGPUTimeLastFrame(out float g)) gpu.Add(g);
+            }
+            frames.Sort(); busy.Sort(); gpu.Sort();
+            Note($"SPEED {what}: {1000 / frames.Average():0} fps, frame {frames.Average():0.0} ms (middle {frames[frames.Count / 2]:0.0}, slowest 5% over {frames[frames.Count * 95 / 100]:0.0}, worst {frames.Last():0.0}); "
+                + $"main thread busy {busy[busy.Count / 2]:0.0} ms; graphics card {(gpu.Count > 0 ? gpu[gpu.Count / 2].ToString("0.0") + " ms" : "unknown")}; vsync={QualitySettings.vSyncCount}");
         }
 
         private IEnumerator EnterLevel()
@@ -271,11 +350,14 @@ namespace HotdVrPlus.Test
             Note($"     scene={active} loaded={MP_LevelLoader.Instance.LevelIsFullyLoaded} current={MP_LevelLoader.Instance.CurrentLevel}");
 
             if (Only == "menu") { yield return new WaitForSecondsRealtime(2); yield return Menu("main menu"); Finish(""); }
+            if (Only == "pad") { yield return new WaitForSecondsRealtime(3); yield return PadInMenu(); yield return PointInMenu(); }
             MP_LevelLoader.Instance.LoadGameplayLevel(0);
             yield return Until(() => !MP_LevelLoader.Instance.LevelIsFullyLoaded, 20, "level load started");
-            float end = Time.realtimeSinceStartup + 120, said = 0;
-            while (!WeaponRig.InPlay)
+            float end = Time.realtimeSinceStartup + 120, said = 0, since = 0;
+            // There can be a gap of a few seconds between two opening cutscenes, so wait until play has lasted longer than that.
+            while (since == 0 || Time.realtimeSinceStartup - since < 5)
             {
+                if (!WeaponRig.InPlay) since = 0; else if (since == 0) since = Time.realtimeSinceStartup;
                 if (Time.realtimeSinceStartup > end)
                     throw new TimeoutException($"never got control: loaded={MP_LevelLoader.Instance.LevelIsFullyLoaded} "
                         + $"ready={HD_ReadyCheckPanel.PlayersReady} cutscene={HD_Cutscene.IsCutsceneActive} player={HD_Player.Player1 != null}");
@@ -287,11 +369,213 @@ namespace HotdVrPlus.Test
                 if (levelIsIn && HD_ReadyCheckPanel.PlayersReady && !loader.LevelIsFullyLoaded) loader.OnPlayersReady();
                 // Hurry through the opening cutscene.
                 Time.timeScale = HD_Cutscene.IsCutsceneActive ? 10f : 1f;
+                if (Only == "pad" && HD_Cutscene.IsCutsceneActive && !seenCutscene) { seenCutscene = true; yield return new WaitForSecondsRealtime(0.5f); HeadView("view_cutscene.png"); }
                 yield return null;
             }
             Time.timeScale = 1f;
+            Isolation.HoldCutscenes = Only != "vr";
             Note($"     in play at {Time.realtimeSinceStartup:0.0}s");
             HD_SaveDataHandler.PlayerPersistentData.UnlockAllWeapons();   // memory only: saving is blocked
+        }
+
+        private static bool seenCutscene;
+
+        private static void Screen(string file)
+        {
+            var cam = VrPanel.Instance.Camera;
+            DrawMenus();
+            Picture(cam.targetTexture, file);
+        }
+
+        /// <summary>With no window nothing draws by itself, and menus skip every other frame.</summary>
+        private static void DrawMenus()
+        {
+            var cam = VrPanel.Instance.Camera;
+            if (cam.TryGetComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData>(out var data)) data.fullscreenPassthrough = false;
+            for (int i = 0; i < 3; i++) cam.Render();
+        }
+
+        /// <summary>What one eye would see, drawn by the real headset camera.</summary>
+        private static void HeadView(string file)
+        {
+            DrawMenus();
+            var head = VrRig.Instance.Head;
+            var rt = new RenderTexture(1280, 1280, 24);
+            float fov = head.fieldOfView;
+            head.fieldOfView = 100; head.targetTexture = rt;
+            for (int i = 0; i < 4; i++) head.Render();
+            Picture(rt, file);
+            head.targetTexture = null; head.fieldOfView = fov;
+            Destroy(rt);
+        }
+
+        private static GameObject Selected => UnityEngine.EventSystems.EventSystem.current != null ? UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject : null;
+        private static string Name(GameObject go) => go != null ? go.name : "nothing";
+
+        private static IEnumerator Tap(bool isLeft, float y = 0, bool lower = false, bool upper = false)
+        {
+            Set(isLeft, y: y, lower: lower, upper: upper);
+            yield return new WaitForSecondsRealtime(0.1f);
+            Set(isLeft);
+            yield return new WaitForSecondsRealtime(0.6f);
+        }
+
+        /// <summary>The controllers work the menus with no gamepad and no gamepad driver.</summary>
+        private static IEnumerator PadInMenu()
+        {
+            foreach (var stick in Rewired.ReInput.controllers.Joysticks) Note($"     connected to this PC: {stick.name} ({stick.hardwareName})");
+            Check("gamepad layout found", VrPad.KnownActions > 20, $"{VrPad.KnownActions} actions");
+            foreach (var line in VrPad.Describe()) Note("     " + line);
+            Check("hints show gamepad buttons", MegaPixel.ApplicationManagement.MP_ApplicationManager.CurrentInputDevice == InputDevice.Xbox);
+            // The title waits for any button.
+            Func<bool> open = () => Selected != null && Selected.name.StartsWith("btn_")
+                && Resources.FindObjectsOfTypeAll<MP_Menu>().Any(m => m.gameObject.scene.IsValid() && m.name == "canvas_MainMenu" && m.State == MP_Menu.MenuState.Open);
+            for (int i = 0; i < 12 && !open(); i++) { yield return Tap(false, lower: true); yield return new WaitForSecondsRealtime(1); }
+            Check("A starts from the title", open(), Name(Selected));
+            yield return Tap(true, y: -1);
+            var first = Selected;
+            yield return Tap(true, y: -1);
+            var second = Selected;
+            yield return Tap(true, y: 1);
+            Check("left stick moves through the menu", first != null && second != null && first != second && Selected == first, $"{Name(first)} > {Name(second)} > {Name(Selected)}");
+            var panel = VrPanel.Instance;
+            Check("menus are drawn on the big screen", panel.Camera.cullingMask != 0 && Resources.FindObjectsOfTypeAll<Canvas>()
+                .Where(c => c.isRootCanvas && c.gameObject.scene.IsValid() && c.renderMode != RenderMode.WorldSpace).All(c => c.worldCamera == panel.Camera));
+            var before = Resources.FindObjectsOfTypeAll<MP_Menu>().Where(m => m.gameObject.scene.IsValid() && m.State == MP_Menu.MenuState.Open).ToList();
+            yield return Tap(false, lower: true);
+            yield return new WaitForSecondsRealtime(1);
+            var after = Resources.FindObjectsOfTypeAll<MP_Menu>().Where(m => m.gameObject.scene.IsValid() && m.State == MP_Menu.MenuState.Open).ToList();
+            Check("A opens the chosen item", !before.SequenceEqual(after), $"{string.Join(",", before.Select(m => m.name).ToArray())} > {string.Join(",", after.Select(m => m.name).ToArray())}");
+            Screen("screen_opened.png");
+            yield return Tap(false, lower: true);   // closes the welcome message of a first visit
+            yield return new WaitForSecondsRealtime(1);
+            yield return Tap(false, upper: true);
+            yield return new WaitForSecondsRealtime(1.5f);
+            Screen("screen_menu.png"); HeadView("view_menu.png");
+            var back = Resources.FindObjectsOfTypeAll<MP_Menu>().Where(m => m.gameObject.scene.IsValid() && m.State == MP_Menu.MenuState.Open).ToList();
+            Check("B goes back", back.SequenceEqual(before), string.Join(",", back.Select(m => m.name).ToArray()));
+        }
+
+        /// <summary>Aims the gun hand at the middle of a menu item.</summary>
+        private void AimAt(Component item)
+        {
+            var box = (RectTransform)item.transform;
+            Vector2 pixel = VrPanel.Instance.Camera.WorldToScreenPoint(box.TransformPoint(box.rect.center));
+            Vector3 from = VrRig.Instance.transform.TransformPoint(new Vector3(0.2f, -0.3f, 0.2f));
+            for (int i = 0; i < 2; i++)   // the shot starts at the muzzle, a bit away from the hand
+            {
+                Vector3 to = VrPanel.Instance.WorldOf(pixel);
+                Aim(from, (to - (i == 0 ? from : WeaponRig.Instance.AimRay.origin)).normalized);
+            }
+        }
+
+        private IEnumerator PointAt(Component item, bool pull)
+        {
+            for (int i = 0; i < 40; i++) { AimAt(item); yield return null; }
+            if (!pull) yield break;
+            Set(false, trigger: 1);
+            // A real finger pulls the gun off a little.
+            for (int i = 0; i < 6; i++) { AimAt(item); right.Rotate(0.4f, 0, 0, Space.Self); yield return null; }
+            Set(false);
+            for (int i = 0; i < 6; i++) { AimAt(item); yield return null; }
+            yield return new WaitForSecondsRealtime(0.8f);
+        }
+
+        /// <summary>Through the options with nothing but the gun and its trigger.</summary>
+        private IEnumerator PointInMenu()
+        {
+            var main = Resources.FindObjectsOfTypeAll<MP_Menu>().First(m => m.gameObject.scene.IsValid() && m.name == "canvas_MainMenu");
+            var buttons = main.GetComponentsInChildren<MP_Button>().Where(b => b.isActiveAndEnabled && b.name.StartsWith("btn_")).ToList();
+            Note("     main menu: " + string.Join(",", buttons.Select(b => b.name).ToArray()));
+            var button = buttons.First(b => b.name.Contains("Option") || b.name.Contains("Setting"));
+            var other = buttons.First(b => b.name == "btn_NewGame");
+            yield return PointAt(other, false);
+            var first = Selected;
+            yield return PointAt(button, false);
+            Check("pointing chooses a menu item", first == other.gameObject && Selected == button.gameObject, $"{Name(first)} > {Name(Selected)}");
+            HeadView("view_pointer.png");
+            yield return PointAt(button, true);
+            yield return new WaitForSecondsRealtime(1);
+            var options = Resources.FindObjectsOfTypeAll<HD_OptionsMenu>().First(m => m.gameObject.scene.IsValid() && m.NavigationManager != null);
+            Check("the trigger opens it", options.State == MP_Menu.MenuState.Open);
+            var tab = options.GetComponentsInChildren<MP_Button>(true).First(b => b.name == "btn_VrPlus");
+            var page = options.ChildMenus.First(m => m.name == "group_VrPlusOptions");
+            yield return PointAt(tab, true);
+            Check("the VR tab opens by pointing", page.State == MP_Menu.MenuState.Open);
+            if (page.State != MP_Menu.MenuState.Open) { Screen("screen_vr.png"); yield break; }
+            var row = page.GetComponentsInChildren<MP_DropdownTMPro>().First();
+            yield return PointAt(row, true);
+            Check("a VR row opens by pointing", row.IsShowing);
+            var choice = row.GetComponentsInChildren<UnityEngine.UI.Toggle>().Where(t => t.isActiveAndEnabled).ElementAtOrDefault(1);
+            Check("its choices are there", choice != null);
+            if (choice != null) { yield return PointAt(choice, false); Screen("screen_vr.png"); HeadView("view_vr.png"); yield return PointAt(choice, true); }
+            Check("a choice is made by pointing", Plugin.Reloading.Value == ReloadMode.Realistic && !row.IsShowing, $"{Plugin.Reloading.Value}");
+            var scroll = page.GetComponentInChildren<UnityEngine.UI.ScrollRect>();
+            float top = scroll.verticalNormalizedPosition;
+            hands[false] = new HandState { Stick = new Vector2(0, -1) };
+            for (int i = 0; i < 60; i++) { AimAt(row); yield return null; }
+            yield return new WaitForSecondsRealtime(0.5f);
+            Set(false);
+            Check("the right stick scrolls the list", scroll.verticalNormalizedPosition < top - 0.02f, $"{top:0.00} > {scroll.verticalNormalizedPosition:0.00}");
+            Plugin.Reloading.Value = ReloadMode.Arcade;
+
+            // The same place again without pointing: stick and buttons only.
+            right.localPosition = Vector3.zero; right.localRotation = Quaternion.identity;
+            foreach (var m in options.ChildMenus) if (m.State == MP_Menu.MenuState.Open && m != page) Note("     also open: " + m.name);
+            yield return Tap(false, upper: true); yield return new WaitForSecondsRealtime(1);
+            if (options.State != MP_Menu.MenuState.Open) { yield return Tap(false, lower: true); yield return new WaitForSecondsRealtime(1); }
+            for (int i = 0; i < 8 && page.State != MP_Menu.MenuState.Open; i++)
+            {
+                Set(false, grip: 1); yield return new WaitForSecondsRealtime(0.1f);
+                Set(false); yield return new WaitForSecondsRealtime(0.6f);
+                Note($"     grip {i + 1}: {string.Join(",", options.ChildMenus.Where(m => m.State == MP_Menu.MenuState.Open).Select(m => m.name).ToArray())} selected {Name(Selected)}");
+            }
+            Check("the VR tab opens with the right grip", page.State == MP_Menu.MenuState.Open);
+        }
+
+        private IEnumerator PadInLevel()
+        {
+            var rig = VrRig.Instance;
+            Transform head = rig.Head.transform;
+            Check("the view follows the game's camera", rig.Game == HD_PlayerCamera.GetCamera() && Vector3.Distance(rig.transform.position, rig.Game.transform.position) < 0.01f, rig.Game.name);
+            Check("only the headset draws the level", Camera.allCameras.Where(c => c != rig.Head && c.targetTexture == null)
+                .All(c => c.TryGetComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData>(out var d) && d.fullscreenPassthrough), string.Join(",", Camera.allCameras.Select(c => c.name).ToArray()));
+            Check("no terrain shadows", Resources.FindObjectsOfTypeAll<Terrain>().Where(g => g.gameObject.scene.IsValid()).All(g => g.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.Off),
+                $"{Resources.FindObjectsOfTypeAll<Terrain>().Count(g => g.gameObject.scene.IsValid())} terrains");
+            Aim(head.position + head.forward * 0.45f + head.right * 0.15f - head.up * 0.15f, head.forward);
+            yield return Frames(3);
+            HeadView("view_level.png");
+
+            Plugin.LeftHanded.Value = true;
+            yield return Frames(3);
+            Check("the gun changes hands", WeaponRig.Instance.transform.parent == left && WeaponRig.Instance.transform.localPosition.magnitude < 0.5f);
+            left.position = head.position + head.forward * 0.45f; left.rotation = right.rotation;
+            yield return Frames(3);
+            int had = WeaponRig.Current.Ammo;
+            Set(true, trigger: 1); yield return Frames(3); Set(true); yield return Frames(3);
+            Check("the left trigger fires", WeaponRig.Current.Ammo == had - 1, $"{had} > {WeaponRig.Current.Ammo}");
+            Plugin.LeftHanded.Value = false;
+            yield return Frames(3);
+
+            // Losing every life brings up the continue screen, which has its own buttons.
+            var player = HD_Player.Player1;
+            Isolation.AllowHits = true;
+            float end = Time.realtimeSinceStartup + 20;
+            var health = FindObjectsOfType<HD_PlayerHealth>().First();
+            while (!player.CanBeRevived() && Time.realtimeSinceStartup < end)
+            {
+                health.TakeDamage(null, 1, true);
+                yield return new WaitForSecondsRealtime(0.2f);
+            }
+            Isolation.AllowHits = false;
+            Note($"     can be revived: {player.CanBeRevived()}");
+            if (!player.CanBeRevived()) { Check("continue screen", false, "never came up"); yield break; }
+            yield return new WaitForSecondsRealtime(1.5f);
+            Screen("screen_continue.png"); HeadView("view_continue.png");
+            yield return Tap(false, lower: true);
+            if (player.CanBeRevived()) { Note("     A did not continue; trying X"); yield return Tap(true, lower: true); }
+            yield return new WaitForSecondsRealtime(1);
+            Check("a button continues the game", !player.CanBeRevived());
         }
 
         /// <summary>Opens the VR tab like a player would, changes something, and takes a picture.</summary>
@@ -341,7 +625,7 @@ namespace HotdVrPlus.Test
         private static void PictureUi(Component inside, string file)
         {
             var canvas = inside.GetComponentInParent<Canvas>().rootCanvas;
-            var go = new GameObject("UnityVRCamera");
+            var go = new GameObject("TestCamera");
             var cam = go.AddComponent<Camera>();
             var rt = new RenderTexture(1600, 900, 24);
             go.transform.position = new Vector3(0, 5000, 0);
@@ -491,6 +775,16 @@ namespace HotdVrPlus.Test
                 level(); yield return null;
             }
 
+            if (Only == "body")
+            {
+                int mask = HD_PlayerCamera.GetCamera().cullingMask;
+                foreach (var r in FindObjectsOfType<Renderer>().Where(r => r.enabled && (mask & (1 << r.gameObject.layer)) == 0))
+                {
+                    var path = r.name; for (var p = r.transform.parent; p != null; p = p.parent) path = p.name + "/" + path;
+                    Note($"SPEED hidden from the game's camera: {path} layer {LayerMask.LayerToName(r.gameObject.layer)} size {r.bounds.size} material {(r.sharedMaterial != null ? r.sharedMaterial.name + " / " + r.sharedMaterial.shader.name : "none")} {Vector3.Distance(r.bounds.center, head.position):0.0} m away");
+                }
+                yield break;
+            }
             if (Only == "profile" || Only == "scripts") { level(); yield return SpeedTest.Profile(Note, head, Only == "scripts"); yield break; }
             if (Only == "speed") { level(); yield return SpeedTest.Run(Note, head); yield break; }
             if (Part("realistic"))

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using MegaPixel.ApplicationManagement;
 using UnityEngine;
-using UnityVRPlugin.patches;
 
 namespace HotdVrPlus
 {
@@ -76,12 +75,8 @@ namespace HotdVrPlus
             Clips = new ClipReload(this);
             recoil = new GameObject("Recoil").transform;
             recoil.SetParent(transform, false);
-            if (Plugin.CustomModels.Value)
-            {
-                foreach (var type in Feels.Keys) LoadVersion(type);
-            }
+            foreach (var type in Feels.Keys) LoadVersion(type);
             CreateLaser();
-            HideReplacedModels();
             Application.onBeforeRender += PlaceForRender;
             Plugin.Log.LogInfo($"Ready with {models.Count} of {Feels.Count} new weapon models.");
         }
@@ -113,26 +108,10 @@ namespace HotdVrPlus
             if (Instance == this) Instance = null;
         }
 
-        /// <summary>Hides only the original guns we have a replacement for.</summary>
-        public void HideReplacedModels()
-        {
-            Hide(WeaponType.Pistol, GamePatches.pistol);
-            Hide(WeaponType.AssaultRifle, GamePatches.assaultrifle);
-            Hide(WeaponType.Crossbow, GamePatches.crossbow);
-            Hide(WeaponType.GrenadeLauncher, GamePatches.grenadelauncher);
-            Hide(WeaponType.StakeGun, GamePatches.stakegun);
-        }
-
-        private void Hide(WeaponType type, GameObject original)
-        {
-            if (original == null || !models.ContainsKey(type)) return;
-            foreach (var r in original.GetComponentsInChildren<Renderer>(true)) r.enabled = false;
-        }
-
         // ---------------------------------------------------------------- per frame
 
         private static HD_Player Player => HD_Player.Player1;
-        private static HD_Weapon Current =>
+        public static HD_Weapon Current =>
             Player != null && Player.WeaponHolder != null ? Player.WeaponHolder.CurrentWeapon : null;
 
         /// <summary>True only while the player can actually shoot; menus and cutscenes keep their normal controls.</summary>
@@ -143,6 +122,8 @@ namespace HotdVrPlus
 
         private void Update()
         {
+            var hand = HandInput.Hand(HandInput.GunIsLeft);
+            if (transform.parent != hand) transform.SetParent(hand, false);   // changed to the other hand
             var weapon = Current;
             var type = weapon != null ? Player.WeaponHolder.CurrentWeaponType : WeaponType.Pistol;
             if (loaded.TryGetValue(type, out var version) && version != Plugin.Version[type].Value) LoadVersion(type);
@@ -187,7 +168,7 @@ namespace HotdVrPlus
 
         // ---------------------------------------------------------------- aim
 
-        /// <summary>How a gun, or a clip, sits in this hand. The VR mod points guns along the hand's -up axis.</summary>
+        /// <summary>How a gun, or a clip, sits in this hand. Guns point along the hand's -up axis.</summary>
         public static Quaternion GunRotation(Transform hand) => hand.rotation * Quaternion.Euler(90f - Plugin.GripAngle.Value, 0f, 0f);
 
         public bool HasPart(WeaponType type, string part) => models.TryGetValue(type, out var m) && m.Part(part) != null;

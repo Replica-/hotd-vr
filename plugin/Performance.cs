@@ -2,7 +2,6 @@ using HarmonyLib;
 using UnityEngine;
 using UnityEngine.Rendering.HighDefinition;
 using UnityEngine.XR;
-using UnityVR_Bepinex.cam;
 
 namespace HotdVrPlus
 {
@@ -10,7 +9,7 @@ namespace HotdVrPlus
     public enum VrDetail { Full, Fast, Fastest }
 
     /// <summary>
-    /// Lets the game keep up with a fast headset. The processor is what limits it, so this mostly removes work nobody sees.
+    /// What the headset camera draws, and leaving out work that nobody sees so the game keeps up with a fast headset.
     /// </summary>
     public static class Performance
     {
@@ -21,6 +20,8 @@ namespace HotdVrPlus
             FrameSettingsField.MotionVectors, FrameSettingsField.ObjectMotionVectors, FrameSettingsField.MotionBlur, FrameSettingsField.DepthOfField,
             FrameSettingsField.ChromaticAberration, FrameSettingsField.LensDistortion, FrameSettingsField.FilmGrain, FrameSettingsField.PaniniProjection,
         };
+        // Smearing and glare that never suit a headset, at any detail.
+        private static readonly FrameSettingsField[] Never = { FrameSettingsField.Bloom, FrameSettingsField.MotionBlur };
         // These change the look.
         private static readonly FrameSettingsField[] Looks =
         {
@@ -33,20 +34,24 @@ namespace HotdVrPlus
             FrameSettingsField.Transmission, FrameSettingsField.PlanarProbe,
         };
 
+        /// <summary>The tests turn all of this off to compare.</summary>
+        public static bool Enabled = true;
         private static Camera done;
         private static VrDetail doneDetail;
         private static float next;
+        private static int cameras;
 
         /// <summary>Called every frame; cameras come and go with the level, and menus reset the limits.</summary>
         public static void Update()
         {
-            if (!HandInput.Headset()) return;
+            if (!Enabled || VrRig.Instance == null || !HandInput.Headset()) return;
             // The headset sets the pace. Waiting for the monitor as well would hold a 120 Hz headset to 60.
             if (QualitySettings.vSyncCount != 0) QualitySettings.vSyncCount = 0;
             if (Application.targetFrameRate != -1) Application.targetFrameRate = -1;
             TakeTurns(Plugin.Detail.Value != VrDetail.Full);
-            var cam = VRHandler.vrCamera;
-            if (Time.unscaledTime < next && doneDetail == Plugin.Detail.Value && done == cam) return;
+            var cam = VrRig.Instance.Head;
+            CopyView(cam, VrRig.Instance.Game);
+            if (Time.unscaledTime < next && doneDetail == Plugin.Detail.Value && done == cam && cameras == Camera.allCamerasCount) return;
             next = Time.unscaledTime + 1;
 
             if (!Mathf.Approximately(XRSettings.eyeTextureResolutionScale, Plugin.Sharpness.Value))
@@ -55,7 +60,8 @@ namespace HotdVrPlus
             Apply(cam, Plugin.Detail.Value);
             done = cam;
             doneDetail = Plugin.Detail.Value;
-            foreach (var other in Camera.allCameras) if (other != cam) Lighten(other);
+            cameras = Camera.allCamerasCount;
+            foreach (var other in Camera.allCameras) if (other != cam) { Hide(other, cam.isActiveAndEnabled); Lighten(other); }
         }
 
         private static HDAdditionalCameraData menu, ammo;
@@ -68,26 +74,49 @@ namespace HotdVrPlus
             if (ammo != null) ammo.fullscreenPassthrough = on && !odd;
         }
 
+        /// <summary>Sees what the game's own camera sees, which changes between levels, cutscenes and menus.</summary>
+        private static void CopyView(Camera cam, Camera game)
+        {
+            if (game == null) return;
+            // Guns are on the first layer. Everything else the game hides, such as the player's stand-in body, stays hidden.
+            cam.cullingMask = game.cullingMask | 1 | (VrPanel.Instance != null ? VrPanel.Instance.WorldLayers : 0);
+            cam.farClipPlane = Mathf.Max(game.farClipPlane, 100);
+            if (!game.TryGetComponent<HDAdditionalCameraData>(out var from)) return;
+            var to = Data(cam);
+            to.clearColorMode = from.clearColorMode;
+            to.backgroundColorHDR = from.backgroundColorHDR;
+            to.volumeLayerMask = from.volumeLayerMask;
+            to.volumeAnchorOverride = from.volumeAnchorOverride != null ? from.volumeAnchorOverride : game.transform;
+            to.probeLayerMask = from.probeLayerMask;
+        }
+
+        /// <summary>
+        /// HDRP draws every camera without a target texture into both eyes, whatever its size or stereo setting. The headset
+        /// camera then draws over all of it, so without this the whole scene is drawn twice.
+        /// </summary>
+        public static void Hide(Camera cam, bool hide)
+        {
+            if (cam.targetTexture != null) return;
+            if (hide || cam.TryGetComponent<HDAdditionalCameraData>(out _)) Data(cam).fullscreenPassthrough = hide;
+        }
+
         /// <summary>The game's other cameras, which keep drawing in VR.</summary>
         public static void Lighten(Camera cam)
         {
-            var player = HD_PlayerCamera.GetCamera();
-            // Its picture is replaced by the headset's; the VR mod only leaves it a hidden corner of the window.
-            if (cam == player) { bool hidden = cam.pixelWidth <= 16; if (hidden || cam.TryGetComponent<HDAdditionalCameraData>(out _)) Data(cam).fullscreenPassthrough = hidden; }
-            else if (cam.name == "UICamRoot" || cam.name == "cam_Ammo")
+            if (cam.name == "VrMenuCamera" || cam.name == "cam_Ammo")
             {
                 TurnOff(cam, Extras);
                 TurnOff(cam, Scene);
-                if (cam.name == "UICamRoot") menu = Data(cam); else ammo = Data(cam);
+                if (cam.name == "VrMenuCamera") menu = Data(cam); else ammo = Data(cam);
             }
         }
 
         public static void Apply(Camera cam, VrDetail detail)
         {
-            if (detail == VrDetail.Full && !cam.TryGetComponent<HDAdditionalCameraData>(out _)) return;
             var data = Data(cam);
             data.customRenderingSettings = false;
             data.renderingPathCustomFrameSettingsOverrideMask.mask = default;
+            TurnOff(cam, Never);
             if (detail != VrDetail.Full) TurnOff(cam, Extras);
             if (detail == VrDetail.Fastest) TurnOff(cam, Looks);
         }
@@ -115,20 +144,5 @@ namespace HotdVrPlus
             data.backgroundColorHDR = cam.backgroundColor;
             return data;
         }
-
-        // The VR mod looks through every object in the scene for this, every frame. Once a second is plenty.
-        private static float nextLook;
-        private static Camera found;
-
-        [HarmonyPatch(typeof(VRCamFix), "CheckCinemachineBrainCam"), HarmonyPrefix]
-        private static bool LookPrefix(ref Camera __result)
-        {
-            if (Time.unscaledTime >= nextLook || found == null && Time.unscaledTime >= nextLook - 0.8f) { nextLook = Time.unscaledTime + 1; return true; }
-            __result = found;
-            return false;
-        }
-
-        [HarmonyPatch(typeof(VRCamFix), "CheckCinemachineBrainCam"), HarmonyPostfix]
-        private static void LookPostfix(Camera __result) => found = __result;
     }
 }

@@ -1,18 +1,23 @@
-﻿# House of the Dead VR Plus
+# House of the Dead VR Plus
 
-An add-on for the `TheHouseOfTheDead_VR` BepInEx mod for THE HOUSE OF THE DEAD: Remake.
-It adds better weapon handling, two ways to reload, buttons you can change, and 15 new weapon models
-made in Blender (three versions of each gun). It needs that mod and your own copy of the game, changes
-no game files, and contains nothing taken from either.
+A VR mod for THE HOUSE OF THE DEAD: Remake. It starts the headset, tracks your head and hands, and gives you
+guns you really aim, two ways to reload, buttons you can change, and 15 weapon models made in Blender
+(three versions of each gun). You need your own copy of the game. It changes no game files and needs no other mod.
 
 ## Install
 
-1. Install the VR mod and check that the game works in VR.
-2. Close the game and run `HotdVrPlus-Setup-<version>.exe`. It finds the game through Steam, or you can choose
-   the folder. It stops if the game or the VR mod is missing.
+1. Close the game and run `HotdVrPlus-Setup-<version>.exe`. It finds the game through Steam, or you can choose the folder.
+2. Start SteamVR (or the program your headset uses for OpenXR), then the game. Without a headset the game starts as normal on the monitor.
 
-Run a newer setup file over an old one to update. To remove the add-on, use Windows' list of installed apps;
-your settings file stays. The setup file is not signed, so Windows may warn about an unknown publisher.
+Another VR mod cannot be installed at the same time: setup stops if it finds `TheHouseOfTheDead_VR.dll`.
+Run a newer setup file over an old one to update. To remove the mod, use Windows' list of installed apps;
+your settings file and BepInEx, the mod loader, stay. The setup file is not signed, so Windows may warn about an unknown publisher.
+
+## Menus
+
+Point at a menu with the gun and pull the trigger to choose. Pulling the other trigger points with that hand instead.
+The right stick scrolls a list. The controllers also work like a gamepad: left stick to move, A to choose, B to go back,
+and the grips to change tabs. Press both sticks to put yourself back in the middle.
 
 ## Controls
 
@@ -48,26 +53,35 @@ in your hand, change "Gun angle in hand". Settings are saved in `BepInEx\config\
 
 ## Frame rate
 
-The add-on turns off the wait for the monitor, so the headset sets the pace, and skips drawing that nobody sees.
+HDRP, the game's graphics system, also sends the game's own camera to the headset, so the whole scene would be drawn twice.
+The mod stops that, along with other drawing that nobody sees.
 Two rows on the VR tab trade looks for speed:
 
-- **Graphics detail**: Full, Fast (leaves out reflections and other effects that are hard to see) or Fastest
-  (also no shadows and no light in the fog, so distant scenery looks brighter).
+- **Graphics detail**: Full, Fast (the default: leaves out reflections and other effects that are hard to see) or
+  Fastest (also no shadows and no light in the fog, so distant scenery looks brighter).
 - **Sharpness**: the size of the headset picture, on top of the SteamVR setting.
 
-Measured in the first level without a headset, two eyes of 2450x2450 pixels, RTX 3080 and Ryzen 7 5800X:
-About 80 fps before, 87 on Full, 103 on Fast and 135 on Fastest. The processor is the limit, so Sharpness hardly
-mattered. The headset's own software is not included, so expect less in play.
+Measured on a Vive Pro 2 at 90 Hz, 1880x1880 pixels per eye, RTX 3080 and Ryzen 7 5800X, at the start of level 1:
+44 fps with everything drawn twice, 49 on Full, 87 on Fast and 90 on Fastest (measured on version 0.2). A game that misses 90 is held at 45 by
+SteamVR's Motion Smoothing, which is why small savings can make a big jump.
+
+## What comes from others
+
+The setup file includes [BepInEx](https://github.com/BepInEx/BepInEx) (LGPL-2.1), Unity's OpenXR, XR Management and Input System
+packages, and Khronos' OpenXR loader (Apache-2.0).
 
 ## Scripts
 
 - `preview-variants.ps1`: quick pictures of all the weapons, without baking.
 - `build-weapons.ps1`: models, textures and exports the weapons with Blender (about 8 minutes for all;
   `-Only pistol` for some). It stops if anything on a gun blocks the view along its sights.
+- `get-runtime.ps1`: collects BepInEx and Unity's OpenXR plugin from a game folder that has them, into `build\runtime`.
 - `build.ps1`: builds the plugin and the test harness.
 - `test.ps1`: runs the real game with no window, sound, headset, Steam or saving, and drives it with
-  simulated hands. `-Parts menu` runs only that part. Do not bake weapons at the same time.
+  simulated hands. `-Parts menu` runs only that part; `pad` tests the menus and the view. Do not bake weapons at the same time.
   `-Parts speed` measures the frame rate; `profile` and `scripts` show where the time goes. These need an idle PC.
-- `install.ps1`: copies the add-on into the game without the setup file. `install.ps1 -Uninstall` removes it.
+  `-Parts vr` runs on a connected headset instead, in a window, and times real frames. `HOTD_TEST_PERF=0` compares without
+  the speed changes, `HOTD_TEST_LOADS=5` loads the level that many times.
+- `install.ps1`: copies the mod into the game without the setup file. `install.ps1 -Uninstall` removes it.
 - `build-installer.ps1`: makes the setup file in `build\installer` (needs Inno Setup 6). `test-installer.ps1`
   tries it on a stand-in game folder.

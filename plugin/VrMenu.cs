@@ -177,6 +177,7 @@ namespace HotdVrPlus
             rows.Add(Number("Clip height below head", Plugin.WaistDrop, "0.00 m", .4f, .45f, .5f, .55f, .6f, .65f, .7f, .75f, .8f));
             rows.Add(Number("Gun angle in hand", Plugin.GripAngle, "+0'°';-0'°';0'°'", -60, -50, -40, -30, -25, -20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30, 40, 50, 60));
             rows.Add(Number("Steadiness", Plugin.Smoothing, "0%", 0, .1f, .2f, .3f, .4f, .5f, .6f, .7f, .8f, .9f, 1));
+            rows.Add(new Row { Label = "Gun hand", Options = new[] { "Right", "Left" }, Get = () => Plugin.LeftHanded.Value ? 1 : 0, Set = i => Plugin.LeftHanded.Value = i == 1 });
             rows.Add(OnOff("Two-handed aiming", Plugin.TwoHanded));
             rows.Add(OnOff("Aim down sights", Plugin.SightAim));
             rows.Add(Choice("Laser", Plugin.Laser));

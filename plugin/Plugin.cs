@@ -1,18 +1,18 @@
+using System.Collections;
 using System.IO;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
 using UnityEngine;
-using UnityVRPlugin.patches;
 
 namespace HotdVrPlus
 {
     public enum LaserMode { Off, Dot, Beam }
 
-    /// <summary>Add-on for TheHouseOfTheDead_VR: better weapon handling and new weapon models.</summary>
-    [BepInPlugin(Id, "House of the Dead VR Plus", "0.1.0")]
-    [BepInDependency("TheHouseOfTheDead_VR")]
+    /// <summary>Plays THE HOUSE OF THE DEAD: Remake in VR.</summary>
+    [BepInPlugin(Id, "House of the Dead VR Plus", "0.3.0")]
+    [BepInIncompatibility("TheHouseOfTheDead_VR")]   // two VR mods would both start the headset
     public class Plugin : BaseUnityPlugin
     {
         public const string Id = "HotdVrPlus";
@@ -20,7 +20,7 @@ namespace HotdVrPlus
         public static ManualLogSource Log;
         public static string ModelDir;
 
-        public static ConfigEntry<bool> CustomModels, TwoHanded, SightAim, HapticsOn;
+        public static ConfigEntry<bool> LeftHanded, TwoHanded, SightAim, HapticsOn;
         public static readonly System.Collections.Generic.Dictionary<WeaponType, ConfigEntry<string>> Version =
             new System.Collections.Generic.Dictionary<WeaponType, ConfigEntry<string>>();
         public static ConfigEntry<float> GripAngle, Smoothing, OffScreenAngle, WaistDrop, RecoilAmount, MuzzleFlashDistance;
@@ -34,7 +34,7 @@ namespace HotdVrPlus
             Log = Logger;
             ModelDir = Path.Combine(Path.GetDirectoryName(Info.Location), "weapons");
 
-            CustomModels = Config.Bind("Models", "CustomModels", true, "Use the new weapon models. Off keeps the original mod's guns.");
+            LeftHanded = Config.Bind("Aiming", "LeftHanded", false, "Hold the gun in your left hand.");
             foreach (var pair in WeaponRig.Versions)
                 Version[pair.Key] = Config.Bind("Models", pair.Key + "Version", "standard", new ConfigDescription(
                     "Which version of this gun to use.", new AcceptableValueList<string>(pair.Value)));
@@ -56,7 +56,7 @@ namespace HotdVrPlus
             WaistDrop = Config.Bind("Reload", "WaistDrop", 0.6f, new ConfigDescription(
                 "Realistic: how far below your head the clips are, in metres. Lower it when playing seated.", new AcceptableValueRange<float>(0.3f, 1f)));
             Bindings.Bind(Config);
-            Detail = Config.Bind("Speed", "Detail", VrDetail.Full,
+            Detail = Config.Bind("Speed", "Detail", VrDetail.Fast,
                 "Effects in the headset. Fast leaves out the ones that are hard to see. Fastest also leaves out shadows and light in the fog, which changes the look.");
             Sharpness = Config.Bind("Speed", "Sharpness", 1f, new ConfigDescription(
                 "Size of the headset picture, on top of the SteamVR setting. Lower is faster.", new AcceptableValueRange<float>(0.5f, 1.5f)));
@@ -68,15 +68,33 @@ namespace HotdVrPlus
 
             new Harmony(Id).PatchAll(typeof(Patches));
             new Harmony(Id).PatchAll(typeof(Performance));
-            Log.LogInfo("Loaded. Waiting for the VR mod to create its weapons.");
+            new Harmony(Id).PatchAll(typeof(VrPanel.Patches));
+            new Harmony(Id).PatchAll(typeof(VrPad.Patches));
+            new Harmony(Id).PatchAll(typeof(VrPointer.Patches));
+            StartCoroutine(Begin());
         }
+
+        /// <summary>Starts the headset. The tests play without one.</summary>
+        public static System.Func<bool> StartHeadset = Headset.Start;
+
+        private IEnumerator Begin()
+        {
+            // The game and its graphics have to be running first.
+            yield return null;
+            yield return new WaitForSecondsRealtime(2);
+            if (!StartHeadset()) yield break;
+            Application.runInBackground = true;   // the window is often not the active one in VR
+            VrRig.Create();
+            VrPanel.Create(VrRig.Instance.transform);
+            VrPointer.Create(VrRig.Instance.transform);
+            WeaponRig.Create(HandInput.Hand(HandInput.GunIsLeft));
+        }
+
+        private void OnApplicationQuit() => Headset.Stop();
 
         private void Update()
         {
             Performance.Update();
-            // The VR mod creates weaponHolder once VR has started; it also rebuilds the guns on request.
-            if (WeaponRig.Instance == null && GamePatches.weaponHolder != null)
-                WeaponRig.Create(GamePatches.weaponHolder.transform);
         }
     }
 }

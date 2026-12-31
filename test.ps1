@@ -2,7 +2,7 @@ param(
     [string]$GameDir = "D:\SteamLibrary\steamapps\common\THE HOUSE OF THE DEAD Remake",
     [string]$RunDir = "$PSScriptRoot\build\testrun",
     [int]$Seconds = 200,
-    [string[]]$Parts = @("looks", "controls", "realistic", "menu"),   # also: speed, profile, scripts
+    [string[]]$Parts = @("pad", "looks", "controls", "realistic", "menu"),   # also: speed, profile, scripts, vr (on the real headset)
     [string]$GameArgs = "-force-gfx-mt"   # with no window Unity draws on one thread; real play does not, so timings force it
 )
 # Headless test: no window, no sound, no headset, no Steam, no saving. The installed game is only read.
@@ -14,27 +14,26 @@ $out = "$PSScriptRoot\build\testout"
 # Tip: loading is slow and uneven from a hard drive. Put a real copy of the data folder in RunDir on an SSD first and it is used instead of a link.
 if (-not (Test-Path "$RunDir\$exe")) {
     New-Item -ItemType Directory -Force $RunDir | Out-Null
-    foreach ($f in $exe, "UnityPlayer.dll", "UnityCrashHandler64.exe", "winhttp.dll", "doorstop_config.ini") { Copy-Item "$GameDir\$f" $RunDir }
+    foreach ($f in $exe, "UnityPlayer.dll", "UnityCrashHandler64.exe") { Copy-Item "$GameDir\$f" $RunDir }
     Copy-Item "$GameDir\MonoBleedingEdge" $RunDir -Recurse
-    # A link to the 7 GB of game data. To delete this folder safely, remove the link first: cmd /c rmdir "<link>"
+    # A link to the 7 GB of game data, so the three OpenXR files go through it into the installed game. Use a real copy to keep them apart. To delete this folder safely, remove the link first: cmd /c rmdir "<link>"
     if (-not (Test-Path "$RunDir\$data")) { New-Item -ItemType Junction -Path "$RunDir\$data" -Target "$GameDir\$data" | Out-Null }
-    New-Item -ItemType Directory -Force "$RunDir\BepInEx" | Out-Null
-    foreach ($d in "core", "config") { Copy-Item "$GameDir\BepInEx\$d" "$RunDir\BepInEx" -Recurse }
-    New-Item -ItemType Directory -Force "$RunDir\BepInEx\plugins" | Out-Null
-    Copy-Item "$GameDir\BepInEx\plugins\*" "$RunDir\BepInEx\plugins" -Recurse
 }
+& "$PSScriptRoot\install.ps1" -GameDir $RunDir
 $mine = "$RunDir\BepInEx\plugins\HotdVrPlus"
-New-Item -ItemType Directory -Force "$mine\weapons", $out | Out-Null
-Copy-Item "$PSScriptRoot\build\HotdVrPlus\HotdVrPlus.dll", "$PSScriptRoot\build\HotdVrPlus.Test\HotdVrPlus.Test.dll" $mine
-Copy-Item "$PSScriptRoot\build\weapons\*" "$mine\weapons" -Include *.hvm, *_base.png, *_mrao.png, *_normal.png
+New-Item -ItemType Directory -Force $out | Out-Null
+Copy-Item "$PSScriptRoot\build\HotdVrPlus.Test\HotdVrPlus.Test.dll" $mine
 Get-ChildItem $out -File | Where-Object { $_.Name -match '^(result\.txt|player\.log|(game|eye|ads|clip|menu)_.*\.png)$' } | Remove-Item
 foreach ($part in $Parts) { if (Test-Path "$out\$part") { Remove-Item "$out\$part" -Recurse } }
 
-$env:XR_RUNTIME_JSON = "$out\no-headset.json"   # does not exist, so no VR software is started
+$vr = $Parts -contains "vr"
+if ($vr -and $Parts.Count -gt 1) { throw "Run the vr part on its own." }
+if ($vr) { Remove-Item Env:XR_RUNTIME_JSON -ErrorAction SilentlyContinue }
+else { $env:XR_RUNTIME_JSON = "$out\no-headset.json" }   # does not exist, so no VR software is started
 $runs = [ordered]@{}
 # Timings only count while nothing else tests on this graphics card. Other test tools on this PC use the same name.
 $turn = New-Object Threading.Mutex $false, "Local\vr-gpu-timing"
-$timing = [bool]($Parts | Where-Object { $_ -in "speed", "profile", "scripts" })
+$timing = [bool]($Parts | Where-Object { $_ -in "speed", "profile", "scripts", "vr" })
 if ($timing) {
     try { $mine = $turn.WaitOne(300000) } catch [Threading.AbandonedMutexException] { $mine = $true }
     if (-not $mine) { "The graphics card is still taken."; exit 1 }
@@ -46,7 +45,7 @@ foreach ($part in $Parts) {
     New-Item -ItemType Directory -Force "$out\$part" | Out-Null
     $env:HOTD_TEST_ONLY = $part
     $env:HOTD_TEST_OUT = "$out\$part"
-    $runs[$part] = Start-Process "$RunDir\$exe" "-batchmode $(if ($timing) { $GameArgs }) -logFile `"$out\$part\player.log`"" -WorkingDirectory $RunDir -PassThru -WindowStyle Hidden
+    $runs[$part] = Start-Process "$RunDir\$exe" "$(if (-not $vr) { "-batchmode" }) $(if ($timing -and -not $vr) { $GameArgs }) -logFile `"$out\$part\player.log`"" -WorkingDirectory $RunDir -PassThru -WindowStyle $(if ($vr) { "Normal" } else { "Hidden" })
 }
 $bad = 0
 foreach ($part in $Parts) {
@@ -60,6 +59,7 @@ foreach ($part in $Parts) {
         $lines | Where-Object { $_ -match '^(PASS|FAIL|DONE|SPEED)' }
         if (-not ($lines -match '^DONE failures=0')) { $bad++ }
     } else { $bad++; "no result written" }
+    if (Select-String "$out\$part\player.log" -Pattern "^Crash!!!" -Quiet) { "CRASHED"; $bad++ }
 }
 if ($timing) { $turn.ReleaseMutex() }
 exit $bad

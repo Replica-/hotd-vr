@@ -1,7 +1,6 @@
 <Project>
   <ItemGroup>
-    <Reference Include="$(Managed)\netstandard.dll;$(Managed)\System.dll;$(Managed)\System.Core.dll;$(Managed)\Assembly-CSharp*.dll;$(Managed)\Unity*.dll;$(Managed)\Rewired_Core.dll;$(Managed)\*FMOD*.dll" Private="false" />
+    <Reference Include="$(Managed)\netstandard.dll;$(Managed)\System.dll;$(Managed)\System.Core.dll;$(Managed)\Assembly-CSharp*.dll;$(Managed)\Unity*.dll;$(Runtime)\*.dll;$(Managed)\Rewired_Core.dll;$(Managed)\*FMOD*.dll" Exclude="$(Managed)\Unity.XR*.dll;$(Managed)\Unity.InputSystem.dll;$(Managed)\UnityEngine.SpatialTracking.dll" Private="false" />
     <Reference Include="$(GameDir)\BepInEx\core\BepInEx.dll;$(GameDir)\BepInEx\core\0Harmony.dll" Private="false" />
-    <Reference Include="$(GameDir)\BepInEx\plugins\TheHouseOfTheDead_VR.dll;$(InjectorDll)" Private="false" />
   </ItemGroup>
 </Project>

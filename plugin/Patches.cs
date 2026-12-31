@@ -2,7 +2,6 @@ using System;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
-using UnityVRPlugin.patches;
 
 namespace HotdVrPlus
 {
@@ -18,13 +17,20 @@ namespace HotdVrPlus
             AccessTools.StaticFieldRefAccess<int>(AccessTools.Field(typeof(HD_InputManager), "firstPlayerFrameCountToSkip"));
         private static readonly MethodInfo AutoReload = AccessTools.Method(typeof(HD_InputManager), "handlePlayerAutoReload");
 
-        // Replaces the emulated gamepad while playing, so every button can be chosen freely. Menus, cutscenes and the
+        // Replaces the gamepad while playing, so every button can be chosen freely. Menus, cutscenes and the
         // continue screen keep the game's own handling, and so does playing without VR controllers.
         [HarmonyPatch(typeof(HD_InputManager), "handleSendingInput"), HarmonyPrefix]
         private static bool PlayerInputPrefix(HD_InputManager __instance, HD_Player _player, PlayerType _playerType)
         {
+            // The game ignores this screen until it has seen a real gamepad, so answer it here.
+            if (_playerType == PlayerType.Player1 && VrPad.Active && _player.CanBeRevived() && FramesToSkip() <= 0 && !HD_Cutscene.IsCutsceneActive && HD_ReadyCheckPanel.PlayersReady)
+            {
+                if (HD_InputManager.GetButtonDown(_playerType, 88)) _player.BuyContinuationToken();
+                if (HD_InputManager.GetButtonDown(_playerType, 87)) { _player.RevivePlayer(); HD_InputManager.BlockAutoFire(_playerType); }
+                return false;
+            }
             if (_playerType != PlayerType.Player1 || WeaponRig.Instance == null || !WeaponRig.InPlay || FramesToSkip() > 0
-                || _player.CanBeRevived() || !HandInput.Present()) return true;
+                || !HandInput.Present()) return true;
             WeaponRig.Instance.HandleButtons(_player, () => (bool)AutoReload.Invoke(__instance, new object[] { _player, _playerType }));
             return false;
         }
@@ -65,8 +71,7 @@ namespace HotdVrPlus
             return false;
         }
 
-        // Runs after the VR mod's own prefix, which aims from the wrist.
-        [HarmonyPatch(typeof(HD_Weapon), "Fire"), HarmonyPrefix, HarmonyPriority(Priority.Last)]
+        [HarmonyPatch(typeof(HD_Weapon), "Fire"), HarmonyPrefix]
         private static bool FirePrefix(HD_Weapon __instance, ref Ray _aim, ref bool __result)
         {
             if (!IsMine(__instance)) return true;
@@ -81,8 +86,7 @@ namespace HotdVrPlus
             return true;
         }
 
-        // Runs after the VR mod's postfix, so our vibration replaces its one-size-fits-all pulse.
-        [HarmonyPatch(typeof(HD_Weapon), "Fire"), HarmonyPostfix, HarmonyPriority(Priority.Last)]
+        [HarmonyPatch(typeof(HD_Weapon), "Fire"), HarmonyPostfix]
         private static void FirePostfix(HD_Weapon __instance, bool __result)
         {
             if (!IsMine(__instance)) return;
@@ -90,18 +94,17 @@ namespace HotdVrPlus
             else if (__instance.Ammo <= 0) WeaponRig.Instance.OnDryFire();
         }
 
-        [HarmonyPatch(typeof(HD_FlashlightController), "getRayToCrosshair"), HarmonyPostfix, HarmonyPriority(Priority.Last)]
-        private static void FlashlightPostfix(ref Ray __result)
+        [HarmonyPatch(typeof(HD_FlashlightController), "getRayToCrosshair"), HarmonyPrefix]
+        private static bool FlashlightPrefix(ref Ray __result)
         {
-            if (WeaponRig.Instance != null) __result = WeaponRig.Instance.AimRay;
+            if (WeaponRig.Instance == null) return true;
+            __result = WeaponRig.Instance.AimRay;
+            return false;
         }
 
         // The stick would otherwise drag an invisible crosshair around, which can turn shots into reloads.
         [HarmonyPatch(typeof(HD_Player), "HandleAiming"), HarmonyPrefix]
         private static bool HandleAimingPrefix(HD_Player __instance) =>
             WeaponRig.Instance == null || !HandInput.Present() || __instance.ThisPlayer != PlayerType.Player1;
-
-        [HarmonyPatch(typeof(GamePatches), "SpawnGuns"), HarmonyPostfix]
-        private static void SpawnGunsPostfix() => WeaponRig.Instance?.HideReplacedModels();
     }
 }

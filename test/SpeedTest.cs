@@ -26,7 +26,7 @@ namespace HotdVrPlus.Test
         {
             var size = Environment.GetEnvironmentVariable("HOTD_TEST_EYE");
             int full = string.IsNullOrEmpty(size) ? 2450 : int.Parse(size);
-            var own = Camera.allCameras.Where(c => c.name != "UnityVRCamera").ToArray();
+            var own = Camera.allCameras.Where(c => c.name != "TestCamera" && c != VrRig.Instance.Head).ToArray();
             var player = head.GetComponent<Camera>();
             Eyes(head, 64);
             foreach (var e in eyes) e.gameObject.SetActive(false);
@@ -43,7 +43,7 @@ namespace HotdVrPlus.Test
             yield return Measure(null);
             note($"SPEED complete frame before: {Result}");
             foreach (var c in own) TestPlugin.Picture(c.targetTexture, $"speed_{c.name}_before.png");
-            foreach (var c in own) { Performance.Lighten(c); yield return Measure(null); note($"SPEED   lighter {c.name}: {Result}"); }
+            foreach (var c in own) { Performance.Hide(c, true); Performance.Lighten(c); yield return Measure(null); note($"SPEED   lighter {c.name}: {Result}"); }
             foreach (var c in own) TestPlugin.Picture(c.targetTexture, $"speed_{c.name}_after.png");
             turns = true;
             yield return Measure(null);
@@ -117,7 +117,7 @@ namespace HotdVrPlus.Test
             if (size == 0) return;
             for (int i = 0; i < 2; i++)
             {
-                var go = new GameObject("UnityVRCamera");
+                var go = new GameObject("TestCamera");
                 go.transform.SetParent(head, false);
                 go.transform.localPosition = new Vector3(i * 0.064f - 0.032f, 0, 0);
                 var cam = go.AddComponent<Camera>();

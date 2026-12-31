@@ -1,4 +1,4 @@
-# Packs the built add-on into one setup file in build\installer. Needs Inno Setup 6.
+# Packs the built mod into one setup file in build\installer. Needs Inno Setup 6.
 # Run build.ps1 and build-weapons.ps1 first; this refuses to pack anything missing or out of date.
 $ErrorActionPreference = "Stop"
 $iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe" |
@@ -9,6 +9,7 @@ $dll = Get-Item "$PSScriptRoot\build\HotdVrPlus\HotdVrPlus.dll"
 $newer = Get-ChildItem "$PSScriptRoot\plugin" -File | Where-Object { $_.LastWriteTime -gt $dll.LastWriteTime }
 if ($newer) { throw "Run build.ps1 first. Changed since the last build: $($newer.Name -join ', ')" }
 
+if (@(Get-ChildItem "$PSScriptRoot\build\runtime" -Recurse -File).Count -lt 26) { throw "build\runtime is not complete. Run get-runtime.ps1." }
 $weapons = "$PSScriptRoot\build\weapons"
 $models = @(Get-ChildItem $weapons -Filter *.hvm)
 if ($models.Count -ne 15) { throw "Expected 15 weapon models in build\weapons, found $($models.Count). Run build-weapons.ps1." }

@@ -1,10 +1,11 @@
 ; Windows installer. Build it with build-installer.ps1, which passes AppVersion.
-; It contains only this add-on: nothing from the game, and not the VR mod it needs.
+; It contains the mod, BepInEx (the mod loader) and Unity's OpenXR plugin. Nothing in it is from the game.
 #ifndef AppVersion
   #error Run build-installer.ps1 instead
 #endif
 #define GameExe "The House of the Dead Remake.exe"
 #define Mine "{app}\BepInEx\plugins\HotdVrPlus"
+#define Data "{app}\The House of the Dead Remake_Data"
 
 [Setup]
 AppId={{7C5E0B7A-52C1-4B0E-9C4B-3B0D7C0A61F2}
@@ -28,15 +29,19 @@ SolidCompression=yes
 SetupLogging=yes
 
 [Messages]
-WelcomeLabel2=This adds better gun handling, two ways to reload, changeable buttons and 15 new weapon models to the VR mod for THE HOUSE OF THE DEAD: Remake.%n%nYou need the game with the VR mod (TheHouseOfTheDead_VR) already working. Close the game before you continue.
+WelcomeLabel2=This lets you play THE HOUSE OF THE DEAD: Remake in VR, with motion controls, two ways to reload, changeable buttons and 15 weapon models.%n%nYou need the game and a headset that works with SteamVR or another OpenXR program. Close the game before you continue.
 SelectDirDesc=Where is the game installed?
 SelectDirLabel3=Setup will add the files to the game in this folder. No game file is changed.
 SelectDirBrowseLabel=If this is not the folder with "{#GameExe}", click Browse.
-FinishedLabelNoIcons=The add-on is installed. Start the game in VR as usual, then open the new VR tab in the game's options.%n%nFor a 120 Hz headset, set Graphics detail to Fastest.
-FinishedLabel=The add-on is installed. Start the game in VR as usual, then open the new VR tab in the game's options.%n%nFor a 120 Hz headset, set Graphics detail to Fastest.
+FinishedLabelNoIcons=The mod is installed. Start SteamVR first, then the game. The settings are on the VR tab in the game's options.%n%nFor a 120 Hz headset, set Graphics detail to Fastest.
+FinishedLabel=The mod is installed. Start SteamVR first, then the game. The settings are on the VR tab in the game's options.%n%nFor a 120 Hz headset, set Graphics detail to Fastest.
 
 [Files]
 Source: "build\HotdVrPlus\HotdVrPlus.dll"; DestDir: "{#Mine}"; Flags: ignoreversion
+Source: "build\runtime\managed\*.dll"; DestDir: "{#Mine}"; Flags: ignoreversion
+Source: "build\runtime\data\*"; DestDir: "{#Data}"; Flags: ignoreversion recursesubdirs
+; The mod loader stays behind on uninstall, because other mods may use it. One that is already there is kept.
+Source: "build\runtime\loader\*"; DestDir: "{app}"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs
 Source: "build\weapons\*.hvm"; DestDir: "{#Mine}\weapons"; Flags: ignoreversion
 Source: "build\weapons\*_base.png"; DestDir: "{#Mine}\weapons"; Flags: ignoreversion
 Source: "build\weapons\*_mrao.png"; DestDir: "{#Mine}\weapons"; Flags: ignoreversion
@@ -46,6 +51,8 @@ Source: "build\weapons\*_normal.png"; DestDir: "{#Mine}\weapons"; Flags: ignorev
 ; Only when empty, in case install.ps1 made these folders before.
 Type: dirifempty; Name: "{#Mine}\weapons"
 Type: dirifempty; Name: "{#Mine}"
+Type: dirifempty; Name: "{#Data}\UnitySubsystems\UnityOpenXR"
+Type: dirifempty; Name: "{#Data}\UnitySubsystems"
 
 [Code]
 var
@@ -136,8 +143,8 @@ begin
   Result := '';
   if not IsGame(Folder) then
     Result := 'The game was not found in this folder:' + #13#10 + Folder + #13#10#13#10 + 'Choose the folder that contains "{#GameExe}".'
-  else if not FileExists(AddBackslash(Folder) + 'BepInEx\plugins\TheHouseOfTheDead_VR.dll') then
-    Result := 'The VR mod (TheHouseOfTheDead_VR) is not installed in this game.' + #13#10#13#10 + 'Install it first and check that it works, then run this setup again.';
+  else if FileExists(AddBackslash(Folder) + 'BepInEx\plugins\TheHouseOfTheDead_VR.dll') then
+    Result := 'Another VR mod (TheHouseOfTheDead_VR.dll) is installed in this game.' + #13#10#13#10 + 'Two VR mods cannot run together. Take that one out of BepInEx\plugins, then run this setup again.';
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
