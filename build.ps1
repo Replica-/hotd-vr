@@ -3,6 +3,12 @@ param([string]$GameDir = "D:\SteamLibrary\steamapps\common\THE HOUSE OF THE DEAD
 $ErrorActionPreference = "Stop"
 if (-not (Test-Path "$PSScriptRoot\build\runtime\managed\Unity.XR.OpenXR.dll")) { & "$PSScriptRoot\get-runtime.ps1" -GameDir $GameDir }
 
+# The finished weapons are in the repository. build-weapons.ps1 makes them again.
+if (-not (Test-Path "$PSScriptRoot\build\weapons\*.hvm")) {
+    New-Item -ItemType Directory -Force "$PSScriptRoot\build\weapons" | Out-Null
+    Copy-Item "$PSScriptRoot\assets\weapons\*" "$PSScriptRoot\build\weapons"
+}
+
 foreach ($p in "plugin\HotdVrPlus.csproj", "test\HotdVrPlus.Test.csproj") {
     if (-not (Test-Path "$PSScriptRoot\$p")) { continue }
     $name = [IO.Path]::GetFileNameWithoutExtension($p)

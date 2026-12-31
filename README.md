@@ -4,6 +4,8 @@ A VR mod for THE HOUSE OF THE DEAD: Remake. It starts the headset, tracks your h
 guns you really aim, two ways to reload, buttons you can change, and 15 weapon models made in Blender
 (three versions of each gun). You need your own copy of the game. It changes no game files and needs no other mod.
 
+![Aiming the pistol at a zombie in the first level](docs/level.jpg)
+
 ## Install
 
 1. Close the game and run `HotdVrPlus-Setup-<version>.exe`. It finds the game through Steam, or you can choose the folder.
@@ -18,6 +20,8 @@ your settings file and BepInEx, the mod loader, stay. The setup file is not sign
 Point at a menu with the gun and pull the trigger to choose. Pulling the other trigger points with that hand instead.
 The right stick scrolls a list. The controllers also work like a gamepad: left stick to move, A to choose, B to go back,
 and the grips to change tabs. Press both sticks to put yourself back in the middle.
+
+![Pointing at the VR options with the gun](docs/menu.jpg)
 
 ## Controls
 
@@ -38,6 +42,14 @@ These are the defaults. Every button can be changed in the game's options, on th
 
 **Aim down the sights** by raising the gun to your eye. Shots then land where the sights point, the laser
 hides, and the gun is steadier.
+
+![The view along the sights of every gun](docs/sights.jpg)
+
+## Weapons
+
+Three versions of each gun, changed with the stick or on the VR tab: pistol, assault rifle, crossbow, grenade launcher and stake gun.
+
+![All 15 weapon models in the game](docs/guns.jpg)
 
 ## Reload styles
 
@@ -69,6 +81,12 @@ SteamVR's Motion Smoothing, which is why small savings can make a big jump.
 
 The setup file includes [BepInEx](https://github.com/BepInEx/BepInEx) (LGPL-2.1), Unity's OpenXR, XR Management and Input System
 packages, and Khronos' OpenXR loader (Apache-2.0).
+
+## Assets
+
+`assets/weapons` holds the finished weapons: the Blender file, the model the game loads (`.hvm`) and its textures.
+All of them are made by `blender/build_weapons.py`. `build.ps1` uses these when `build\weapons` is empty, so you do not need Blender.
+The pictures on this page come from the test runs, without a headset.
 
 ## Scripts
 
