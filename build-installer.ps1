@@ -1,0 +1,25 @@
+# Packs the built add-on into one setup file in build\installer. Needs Inno Setup 6.
+# Run build.ps1 and build-weapons.ps1 first; this refuses to pack anything missing or out of date.
+$ErrorActionPreference = "Stop"
+$iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe" |
+    Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $iscc) { throw "Inno Setup 6 was not found." }
+
+$dll = Get-Item "$PSScriptRoot\build\HotdVrPlus\HotdVrPlus.dll"
+$newer = Get-ChildItem "$PSScriptRoot\plugin" -File | Where-Object { $_.LastWriteTime -gt $dll.LastWriteTime }
+if ($newer) { throw "Run build.ps1 first. Changed since the last build: $($newer.Name -join ', ')" }
+
+$weapons = "$PSScriptRoot\build\weapons"
+$models = @(Get-ChildItem $weapons -Filter *.hvm)
+if ($models.Count -ne 15) { throw "Expected 15 weapon models in build\weapons, found $($models.Count). Run build-weapons.ps1." }
+foreach ($m in $models) {
+    foreach ($map in "base", "mrao", "normal") {
+        if (-not (Test-Path "$weapons\$($m.BaseName)_$map.png")) { throw "Missing $($m.BaseName)_$map.png. Run build-weapons.ps1." }
+    }
+}
+
+$version = ([xml](Get-Content "$PSScriptRoot\plugin\HotdVrPlus.csproj")).Project.PropertyGroup.Version
+& $iscc /Qp "/DAppVersion=$version" "$PSScriptRoot\installer.iss"
+if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+$setup = Get-Item "$PSScriptRoot\build\installer\HotdVrPlus-Setup-$version.exe"
+"$($setup.FullName) ($([math]::Round($setup.Length / 1MB)) MB)"

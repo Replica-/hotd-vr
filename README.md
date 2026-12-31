@@ -5,6 +5,15 @@ It adds better weapon handling, two ways to reload, buttons you can change, and 
 made in Blender (three versions of each gun). It needs that mod and your own copy of the game, changes
 no game files, and contains nothing taken from either.
 
+## Install
+
+1. Install the VR mod and check that the game works in VR.
+2. Close the game and run `HotdVrPlus-Setup-<version>.exe`. It finds the game through Steam, or you can choose
+   the folder. It stops if the game or the VR mod is missing.
+
+Run a newer setup file over an old one to update. To remove the add-on, use Windows' list of installed apps;
+your settings file stays. The setup file is not signed, so Windows may warn about an unknown publisher.
+
 ## Controls
 
 These are the defaults. Every button can be changed in the game's options, on the new **VR** tab.
@@ -59,4 +68,6 @@ mattered. The headset's own software is not included, so expect less in play.
 - `test.ps1`: runs the real game with no window, sound, headset, Steam or saving, and drives it with
   simulated hands. `-Parts menu` runs only that part. Do not bake weapons at the same time.
   `-Parts speed` measures the frame rate; `profile` and `scripts` show where the time goes. These need an idle PC.
-- `install.ps1`: copies the add-on into the game. `install.ps1 -Uninstall` removes it.
+- `install.ps1`: copies the add-on into the game without the setup file. `install.ps1 -Uninstall` removes it.
+- `build-installer.ps1`: makes the setup file in `build\installer` (needs Inno Setup 6). `test-installer.ps1`
+  tries it on a stand-in game folder.

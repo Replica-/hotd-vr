@@ -1,0 +1,56 @@
+# Runs the setup file silently against a stand-in game folder. The real game is not touched.
+$ErrorActionPreference = "Stop"
+$setup = Get-ChildItem "$PSScriptRoot\build\installer\HotdVrPlus-Setup-*.exe" | Sort-Object LastWriteTime | Select-Object -Last 1
+$key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{7C5E0B7A-52C1-4B0E-9C4B-3B0D7C0A61F2}_is1"
+if (Test-Path $key) { throw "The add-on is already installed with the setup file. Uninstall it before this test, or the test would remove its entry." }
+$root = "$PSScriptRoot\build\installertest"
+if (Test-Path $root) { Remove-Item $root -Recurse }
+$game = "$root\Game with spaces"
+$mine = "$game\BepInEx\plugins\HotdVrPlus"
+New-Item -ItemType Directory -Force "$game\BepInEx\plugins", "$game\BepInEx\config" | Out-Null
+$failures = 0
+function Test-That($name, $ok) { if ($ok) { "PASS $name" } else { "FAIL $name"; $script:failures++ } }
+function Start-Setup($log) {
+    $p = Start-Process $setup.FullName "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /DIR=`"$game`" /LOG=`"$root\$log.txt`"" -PassThru
+    if (-not $p.WaitForExit(120000)) { $p.Kill(); return -1 }
+    $p.ExitCode
+}
+function Get-Mine { @(Get-ChildItem $mine -Recurse -File -ErrorAction SilentlyContinue) }
+
+$code = Start-Setup "nogame"
+Test-That "refuses a folder without the game" ($code -ne 0 -and -not (Test-Path $mine))
+Set-Content "$game\The House of the Dead Remake.exe" "stand-in"
+$code = Start-Setup "nomod"
+Test-That "refuses a game without the VR mod" ($code -ne 0 -and -not (Test-Path $mine))
+Set-Content "$game\BepInEx\plugins\TheHouseOfTheDead_VR.dll" "stand-in"
+Set-Content "$game\BepInEx\config\HotdVrPlus.cfg" "my settings"
+
+# A harmless program under the game's name stands in for the running game.
+Copy-Item "$env:SystemRoot\System32\PING.EXE" "$root\The House of the Dead Remake.exe"
+$running = Start-Process "$root\The House of the Dead Remake.exe" "-n 60 127.0.0.1" -PassThru -WindowStyle Hidden
+$code = Start-Setup "running"
+Test-That "refuses while the game is running" (-not $running.HasExited -and $code -ne 0 -and -not (Test-Path $mine))
+if (-not $running.HasExited) { $running.Kill(); $running.WaitForExit() }
+
+foreach ($round in "install", "install again over it") {
+    if ($round -ne "install") { Set-Content "$mine\HotdVrPlus.dll" "old version" }
+    $code = Start-Setup ($round -replace ' ', '')
+    $files = Get-Mine
+    $wrong = @($files | Where-Object {
+        $rel = $_.FullName.Substring($mine.Length + 1)
+        $source = if ($rel -like "weapons\*") { "$PSScriptRoot\build\$rel" } else { "$PSScriptRoot\build\HotdVrPlus\$rel" }
+        (Get-FileHash $source).Hash -ne (Get-FileHash $_.FullName).Hash })
+    Test-That "${round}: 61 correct files (exit $code, $($files.Count) files, $($wrong.Count) wrong)" ($code -eq 0 -and $files.Count -eq 61 -and $wrong.Count -eq 0)
+}
+Test-That "appears in Windows' list of apps" (Test-Path $key)
+
+$uninstaller = "$game\BepInEx\HotdVrPlus-uninstall"
+$p = Start-Process "$uninstaller\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -PassThru
+[void]$p.WaitForExit(60000)
+for ($i = 0; $i -lt 40 -and ((Test-Path $mine) -or (Test-Path $uninstaller)); $i++) { Start-Sleep -Milliseconds 250 }   # it finishes from a temporary copy
+Test-That "uninstall removes its folders" (-not (Test-Path $mine) -and -not (Test-Path $uninstaller))
+Test-That "uninstall removes its entry" (-not (Test-Path $key))
+$left = @(Get-ChildItem $game -Recurse -File | ForEach-Object Name | Sort-Object) -join ", "
+Test-That "the game, the VR mod and the settings stay ($left)" ($left -eq "HotdVrPlus.cfg, The House of the Dead Remake.exe, TheHouseOfTheDead_VR.dll")
+"found through Steam: " + (Select-String "$root\install.txt" -Pattern "Game found: (.*)$" | ForEach-Object { $_.Matches[0].Groups[1].Value })
+"DONE failures=$failures"
