@@ -51,6 +51,11 @@ Three versions of each gun, changed with the stick or on the VR tab: pistol, ass
 
 ![All 15 weapon models in the game](docs/guns.jpg)
 
+Each gun has its own muzzle flash, and the pistol and rifle throw out brass shells. The grenade launcher drops its empties
+when you reload. The crossbow keeps the game's own effect.
+
+![The muzzle flash as the shooter sees it](docs/flash.jpg)
+
 ## Reload styles
 
 - **Arcade** (default): point the gun off screen and press the reload button. Give Reload and Fire the same
@@ -73,26 +78,44 @@ Two rows on the VR tab trade looks for speed:
   Fastest (also no shadows and no light in the fog, so distant scenery looks brighter).
 - **Sharpness**: the size of the headset picture, on top of the SteamVR setting.
 
-Measured on a Vive Pro 2 at 90 Hz, 1880x1880 pixels per eye, RTX 3080 and Ryzen 7 5800X, at the start of level 1:
+Measured with version 0.3 on a Vive Pro 2 at 90 Hz, 1880x1880 pixels per eye, RTX 3080 and Ryzen 7 5800X, at the start of level 1:
 looking at the open scene it ran at 45 fps on Full, 47 on Fast and 83 on Fastest. A game that misses 90 is held at 45 by
 SteamVR's Motion Smoothing, which is why small savings can make a big jump.
 
 ## What comes from others
 
-The setup file includes [BepInEx](https://github.com/BepInEx/BepInEx) (LGPL-2.1), Unity's OpenXR, XR Management and Input System
-packages, and Khronos' OpenXR loader (Apache-2.0).
+The setup file includes [BepInEx](https://github.com/BepInEx/BepInEx), HarmonyX, MonoMod and Cecil (all MIT), UnityDoorstop (CC0),
+Khronos' OpenXR loader (Apache-2.0), and Unity's OpenXR, XR Management and Input System packages (Unity's own licences).
+The licence texts are in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt), which is installed with the mod.
+Unity's licences do not clearly allow its files to be shared in a mod for someone else's game, so keep the setup file private.
 
 ## Assets
 
+Everything here was modelled and rendered in Blender for this mod.
+
+**Weapons**, three versions of each:
+
+![All 15 weapons in the studio](docs/assets-weapons.jpg)
+
+**Muzzle flashes**: burning gas rendered as real volumes, then shown in the game as a few crossed pictures.
+
+![The pistol, assault rifle and grenade launcher firing](docs/assets-flashes.jpg)
+
+**Empty shells** for the pistol, assault rifle and grenade launcher:
+
+![The empty shells](docs/assets-shells.jpg)
+
 `assets/weapons` holds the finished weapons: the Blender file, the model the game loads (`.hvm`) and its textures.
 All of them are made by `blender/build_weapons.py`. `build.ps1` uses these when `build\weapons` is empty, so you do not need Blender.
-The pictures on this page come from the test runs, without a headset.
+`assets/effects` holds the muzzle flashes and empty shells, made by `blender/muzzle_flash.py` and `blender/shells.py`.
+The pictures in this section are made by `blender/gallery.py`; the others come from the test runs, without a headset.
 
 ## Scripts
 
 - `preview-variants.ps1`: quick pictures of all the weapons, without baking.
 - `build-weapons.ps1`: models, textures and exports the weapons with Blender (about 8 minutes for all;
   `-Only pistol` for some). It stops if anything on a gun blocks the view along its sights.
+- `build-effects.ps1`: renders the muzzle flashes and makes the shells (about 4 minutes; needs Blender, ffmpeg and Python with Pillow and numpy).
 - `get-runtime.ps1`: collects BepInEx and Unity's OpenXR plugin from a game folder that has them, into `build\runtime`.
 - `build.ps1`: builds the plugin and the test harness.
 - `test.ps1`: runs the real game with no window, sound, headset, Steam or saving, and drives it with

@@ -9,6 +9,9 @@ if (-not (Test-Path "$PSScriptRoot\build\weapons\*.hvm")) {
     Copy-Item "$PSScriptRoot\assets\weapons\*" "$PSScriptRoot\build\weapons"
 }
 
+# The muzzle flashes and empty shells go with them.
+Copy-Item "$PSScriptRoot\assets\effects\*" "$PSScriptRoot\build\weapons"
+
 foreach ($p in "plugin\HotdVrPlus.csproj", "test\HotdVrPlus.Test.csproj") {
     if (-not (Test-Path "$PSScriptRoot\$p")) { continue }
     $name = [IO.Path]::GetFileNameWithoutExtension($p)

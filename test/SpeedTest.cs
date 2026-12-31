@@ -26,6 +26,7 @@ namespace HotdVrPlus.Test
         {
             var size = Environment.GetEnvironmentVariable("HOTD_TEST_EYE");
             int full = string.IsNullOrEmpty(size) ? 2450 : int.Parse(size);
+            if (Environment.GetEnvironmentVariable("HOTD_TEST_SHADOWS") != null) { yield return Shadows(note, head, full); Eyes(head, 0); yield break; }
             var own = Camera.allCameras.Where(c => c.name != "TestCamera" && c != VrRig.Instance.Head).ToArray();
             var player = head.GetComponent<Camera>();
             Eyes(head, 64);
@@ -56,7 +57,7 @@ namespace HotdVrPlus.Test
                 yield return null;
             }
             foreach (float scale in new[] { 1f, 0.7f })
-                foreach (var detail in (VrDetail[])Enum.GetValues(typeof(VrDetail)))
+                foreach (var detail in new[] { VrDetail.Full, VrDetail.Fast, VrDetail.Fastest })
                 {
                     Eyes(head, (int)(full * scale));
                     foreach (var e in eyes) Performance.Apply(e, detail);
@@ -65,6 +66,8 @@ namespace HotdVrPlus.Test
                     note($"SPEED complete frame, {(int)(full * scale)} pixels, {detail}: {Result}");
                     if (scale == 1f) TestPlugin.Picture(eyes[0].targetTexture, $"speed_{detail}.png");
                 }
+            yield return Shadows(note, head, full);
+            foreach (var e in eyes) Performance.Apply(e, VrDetail.Fastest);
             float lod = QualitySettings.lodBias;
             QualitySettings.lodBias = lod * 0.5f;
             yield return Measure(null);
@@ -76,7 +79,7 @@ namespace HotdVrPlus.Test
 
             Eyes(head, full);
             var fields = new[] { "ShadowMaps", "ContactShadows", "SSR", "SSAO", "Volumetrics", "AtmosphericScattering", "SubsurfaceScattering",
-                "MotionVectors", "Decals", "Refraction", "Distortion", "Postprocess", "Bloom", "ReflectionProbe" };
+                "MotionVectors", "Decals", "TransparentPrepass", "TransparentPostpass", "LowResTransparent", "CustomPass", "RoughDistortion", "Antialiasing", "CustomPostProcess", "AfterPostprocess", "PlanarProbe", "LightLayers", "SkyReflection", "Transmission", "Refraction", "Distortion", "Postprocess", "Bloom", "ReflectionProbe" };
             float basis = 0;
             for (int i = 0; i < fields.Length; i++)
             {
@@ -86,6 +89,21 @@ namespace HotdVrPlus.Test
                 note($"SPEED without {fields[i]}: {last - basis:+0.0;-0.0} ms");
             }
             Eyes(head, 0);
+        }
+
+        private static IEnumerator Shadows(Action<string> note, Transform head, int full)
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                bool share = i % 2 == 1;
+                Eyes(head, full);
+                foreach (var e in eyes) Performance.Apply(e, VrDetail.Fast);
+                SharedShadows.Enabled = share;
+                SharedShadows.Kept = SharedShadows.Redrawn = 0;
+                yield return Measure(null);
+                note($"SPEED Fast, shadows {(share ? "shared" : "drawn twice")}: {Result}; maps kept {SharedShadows.Kept}, drawn {SharedShadows.Redrawn} ({SharedShadows.Why})");
+                TestPlugin.Picture(eyes[1].targetTexture, $"speed_shadows_{(share ? "shared" : "twice")}.png");
+            }
         }
 
         /// <summary>Where the main thread's drawing time goes, for two eyes.</summary>

@@ -11,7 +11,7 @@ namespace HotdVrPlus
     public enum LaserMode { Off, Dot, Beam }
 
     /// <summary>Plays THE HOUSE OF THE DEAD: Remake in VR.</summary>
-    [BepInPlugin(Id, "House of the Dead VR Plus", "0.3.0")]
+    [BepInPlugin(Id, "House of the Dead VR Plus", "0.4.0")]
     [BepInIncompatibility("TheHouseOfTheDead_VR")]   // two VR mods would both start the headset
     public class Plugin : BaseUnityPlugin
     {
@@ -23,7 +23,7 @@ namespace HotdVrPlus
         public static ConfigEntry<bool> LeftHanded, TwoHanded, SightAim, HapticsOn;
         public static readonly System.Collections.Generic.Dictionary<WeaponType, ConfigEntry<string>> Version =
             new System.Collections.Generic.Dictionary<WeaponType, ConfigEntry<string>>();
-        public static ConfigEntry<float> GripAngle, Smoothing, OffScreenAngle, WaistDrop, RecoilAmount, MuzzleFlashDistance;
+        public static ConfigEntry<float> GripAngle, Smoothing, OffScreenAngle, WaistDrop, RecoilAmount;
         public static ConfigEntry<LaserMode> Laser;
         public static ConfigEntry<ReloadMode> Reloading;
         public static ConfigEntry<VrDetail> Detail;
@@ -63,11 +63,11 @@ namespace HotdVrPlus
             HapticsOn = Config.Bind("Feel", "WeaponHaptics", true, "Different vibration for each weapon.");
             RecoilAmount = Config.Bind("Feel", "Recoil", 1f, new ConfigDescription(
                 "Visible kick of the gun. It never moves your aim.", new AcceptableValueRange<float>(0f, 2f)));
-            MuzzleFlashDistance = Config.Bind("Feel", "MuzzleFlashDistance", 0.25f, new ConfigDescription(
-                "How far in front of the muzzle the flash appears, in metres.", new AcceptableValueRange<float>(0f, 2f)));
 
             new Harmony(Id).PatchAll(typeof(Patches));
             new Harmony(Id).PatchAll(typeof(Performance));
+            try { SharedShadows.Patch(new Harmony(Id)); }
+            catch (System.Exception e) { Log.LogWarning("Shadows are drawn for each eye: " + e.Message); }
             new Harmony(Id).PatchAll(typeof(VrPanel.Patches));
             new Harmony(Id).PatchAll(typeof(VrPad.Patches));
             new Harmony(Id).PatchAll(typeof(VrPointer.Patches));

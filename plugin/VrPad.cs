@@ -138,12 +138,15 @@ namespace HotdVrPlus
             }
         }
 
+        /// <summary>Whether the game's window is the active one. The tests have no window, and Unity then always says yes.</summary>
+        public static Func<bool> Focused = () => Application.isFocused;
+
         /// <summary>The game keeps running behind other windows in VR, so what is typed or clicked in those must not reach it.</summary>
         private static void KeepToWindow()
         {
             if (!ReInput.isReady) return;
             var keyboard = ReInput.controllers.Keyboard; var mouse = ReInput.controllers.Mouse;
-            bool ours = Application.isFocused;
+            bool ours = Focused();
             if (keyboard != null && keyboard.enabled != ours) keyboard.enabled = ours;
             if (mouse != null && mouse.enabled != ours) mouse.enabled = ours;
         }

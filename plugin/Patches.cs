@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using HarmonyLib;
+using MegaPixel.ParticlePlayer;
 using UnityEngine;
 
 namespace HotdVrPlus
@@ -82,17 +83,26 @@ namespace HotdVrPlus
                 return __result = false;
             }
             _aim = WeaponRig.Instance.ShotRay(__instance);
-            MuzzleDistance(__instance) = Plugin.MuzzleFlashDistance.Value;
+            MuzzleDistance(__instance) = 0.25f;
+            firing = true;
             return true;
         }
 
         [HarmonyPatch(typeof(HD_Weapon), "Fire"), HarmonyPostfix]
         private static void FirePostfix(HD_Weapon __instance, bool __result)
         {
+            firing = false;
             if (!IsMine(__instance)) return;
             if (__result) WeaponRig.Instance.OnFired(__instance);
             else if (__instance.Ammo <= 0) WeaponRig.Instance.OnDryFire();
         }
+
+        // Our guns have their own flash, on the muzzle itself.
+        private static bool firing;
+
+        [HarmonyPatch(typeof(MP_ParticlePlayer), "Play", typeof(ParticleType), typeof(Transform), typeof(Vector3)), HarmonyPrefix]
+        private static bool GameFlashPrefix(ParticleType _type) =>
+            !firing || _type != ParticleType.ShotMuzzle || !WeaponRig.Instance.Effects.Replaces(WeaponRig.Instance.Shown);
 
         [HarmonyPatch(typeof(HD_FlashlightController), "getRayToCrosshair"), HarmonyPrefix]
         private static bool FlashlightPrefix(ref Ray __result)

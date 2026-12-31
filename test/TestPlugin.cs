@@ -42,6 +42,7 @@ namespace HotdVrPlus.Test
             if (Only == "vr") Performance.Enabled = Environment.GetEnvironmentVariable("HOTD_TEST_PERF") != "0";
             else
             {
+                VrPad.Focused = () => false;   // what is typed on this PC meanwhile is not for the test
                 Plugin.StartHeadset = () => true;   // no headset, but everything else
                 VrRig.Tracking = false;
                 if (Only == "pad") HandInput.Headset = () => true;   // draw as if the headset were on
@@ -286,7 +287,11 @@ namespace HotdVrPlus.Test
                     foreach (var c in Camera.allCameras) Note($"     camera {c.name} {c.pixelWidth}x{c.pixelHeight} stereo={c.stereoEnabled} target={(c.targetTexture != null ? c.targetTexture.name : "screen")} depth={c.depth}");
                     Note($"     eye picture now {UnityEngine.XR.XRSettings.eyeTextureWidth}, scale {UnityEngine.XR.XRSettings.eyeTextureResolutionScale:0.00}");
                     Note($"     head {HandInput.Head().position} looking {HandInput.Head().forward}; eyes apart {(HandInput.Eyes().Length == 2 ? Vector3.Distance(HandInput.Eyes()[0], HandInput.Eyes()[1]) * 1000 : 0):0.0} mm, scale {HandInput.Head().lossyScale.x}");
-                    foreach (var detail in (VrDetail[])Enum.GetValues(typeof(VrDetail)))
+                    if (Performance.Enabled) { SharedShadows.Enabled = false; Plugin.Detail.Value = VrDetail.Fast; yield return RealFrames("Fast, shadows twice"); }
+                    if (Performance.Enabled) yield return BothEyes("twice");
+                    SharedShadows.Enabled = Performance.Enabled;
+                    SharedShadows.Kept = SharedShadows.Redrawn = 0;
+                    foreach (var detail in new[] { VrDetail.Full, VrDetail.Fast, VrDetail.Fastest })
                     {
                         if (!Performance.Enabled && detail != VrDetail.Full) continue;
                         Plugin.Detail.Value = detail;
@@ -297,13 +302,20 @@ namespace HotdVrPlus.Test
                     }
                     if (Performance.Enabled)
                     {
+                        Note($"     shadow maps kept {SharedShadows.Kept}, drawn {SharedShadows.Redrawn}");
                         Plugin.Detail.Value = VrDetail.Fast;
-                        foreach (float sharp in new[] { 0.9f, 0.8f, 0.7f, 1f })
+                        yield return new WaitForSecondsRealtime(1);
+                        yield return BothEyes("shared");
+                        Plugin.Detail.Value = VrDetail.Fastest;
+                        var rig = WeaponRig.Instance;
+                        InvokeRepeating(nameof(KeepFiring), 0, .1f);
+                        foreach (float sharp in new[] { 1f, .9f, .8f, .7f })
                         {
                             Plugin.Sharpness.Value = size * sharp;
-                            yield return RealFrames($"Fast at sharpness {sharp:0%}");
+                            yield return RealFrames($"Fastest while firing, sharpness {sharp:0%}");
                             Note($"     eye picture {UnityEngine.XR.XRSettings.eyeTextureWidth}, looking {HandInput.Head().forward}, left hand {root.LeftHand.localPosition}, right hand {root.RightHand.localPosition}");
                         }
+                        CancelInvoke(nameof(KeepFiring));
                     }
                 }
                 MP_LevelLoader.Instance.LoadMainMenu();
@@ -313,9 +325,35 @@ namespace HotdVrPlus.Test
             }
         }
 
+        private void KeepFiring()
+        {
+            var rig = WeaponRig.Instance;
+            if (rig != null && rig.Model != null) rig.Effects.Fire(rig.Shown, rig.Model);
+        }
+
+        /// <summary>What each eye gets, side by side, to see that both have the same shadows.</summary>
+        private IEnumerator BothEyes(string name)
+        {
+            yield return new WaitForEndOfFrame();
+            var tex = ScreenCapture.CaptureScreenshotAsTexture(ScreenCapture.StereoScreenCaptureMode.BothEyes);
+            File.WriteAllBytes(Path.Combine(outDir, $"eyes_{name}.png"), tex.EncodeToPNG());
+            Destroy(tex);
+            yield return null;
+        }
+
+        /// <summary>Looks straight ahead in the level, wherever the headset lies.</summary>
+        private static void LookAhead()
+        {
+            var head = VrRig.Instance.Head.transform;
+            head.parent.localRotation = Quaternion.Inverse(head.localRotation);
+            head.parent.localPosition = -(head.parent.localRotation * head.localPosition);
+        }
+
         private static IEnumerator RealFrames(string what)
         {
             yield return new WaitForSecondsRealtime(2);
+            LookAhead();
+            yield return null;
             Note($"MARK {what} {DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}");
             var frames = new List<float>(); var gpu = new List<float>(); var busy = new List<double>();
             var clock = new System.Diagnostics.Stopwatch();
@@ -455,6 +493,8 @@ namespace HotdVrPlus.Test
             var panel = VrPanel.Instance;
             Check("menus are drawn on the big screen", panel.Camera.cullingMask != 0 && Resources.FindObjectsOfTypeAll<Canvas>()
                 .Where(c => c.isRootCanvas && c.gameObject.scene.IsValid() && c.renderMode != RenderMode.WorldSpace).All(c => c.worldCamera == panel.Camera));
+            // Opens the statistics, which is a screen of its own whichever item came first.
+            for (int i = 0; i < 6 && Name(Selected) != "btn_Statistics"; i++) yield return Tap(true, y: -1);
             var before = Resources.FindObjectsOfTypeAll<MP_Menu>().Where(m => m.gameObject.scene.IsValid() && m.State == MP_Menu.MenuState.Open).ToList();
             yield return Tap(false, lower: true);
             yield return new WaitForSecondsRealtime(1);
@@ -744,6 +784,52 @@ namespace HotdVrPlus.Test
             Check($"{type}: no cocking when a round was left", w.Ammo == w.MagazineSize && !clips.Blocks(w));
         }
 
+        /// <summary>The muzzle flash on every gun, from the side and as the shooter sees it, and the empty shells.</summary>
+        private IEnumerator EffectsLook(WeaponRig rig, HD_Player player, HD_WeaponHolder holder, Action level, Vector3 side, Vector3 flat)
+        {
+            foreach (WeaponType type in Enum.GetValues(typeof(WeaponType)))
+            {
+                holder.SelectWeapon(type);
+                for (int i = 0; i < 8; i++) { level(); yield return null; }
+                if (!WeaponRig.InPlay) yield return Until(() => { level(); return WeaponRig.InPlay; }, 30, "control back");
+                var gun = WeaponRig.Current;
+                yield return Until(() => { level(); return gun.Ammo > 0 && gun.IsReady; }, 5, "ready to fire");
+                bool ours = rig.Effects.Replaces(type), brass = type == WeaponType.Pistol || type == WeaponType.AssaultRifle;
+                Check($"{type}: its own flash", ours == (type != WeaponType.Crossbow));
+                Time.timeScale = .05f;   // slow motion, to catch each step
+                int had = gun.Ammo;
+                Set(false, trigger: 1); level(); yield return null; level(); yield return null;
+                Check($"{type}: fires with a flash", gun.Ammo == had - 1 && rig.Effects.FlashOn == ours, $"{had} > {gun.Ammo}, flash {rig.Effects.FlashOn}");
+                Set(false);
+                Vector3 mid = rig.transform.TransformPoint(rig.Model.Anchor("muzzle"));
+                for (int shot = 0; shot < 3 && ours; shot++)
+                {
+                    float until = Time.time + .018f;
+                    Shoot(mid - side * .75f + flat * .1f + Vector3.up * .2f, mid - flat * .02f, $"fx_{type}_side{shot}.png", 60);
+                    if (shot == 1) Shoot(player_Eye(), mid + flat * .3f, $"fx_{type}_eyes.png", 70);
+                    while (Time.time < until) { level(); yield return null; }
+                }
+                Time.timeScale = 1;
+                for (float t = Time.time + .12f; Time.time < t;) { level(); yield return null; }
+                Check($"{type}: the flash is over", !rig.Effects.FlashOn);
+                if (brass) Check($"{type}: throws out a shell", rig.Effects.ShellsFlying == 1, $"{rig.Effects.ShellsFlying}");
+                Vector3 port = rig.transform.TransformPoint(rig.Model.Anchor("eject"));
+                if (brass) Shoot(port + side * .5f + flat * .35f + Vector3.up * .1f, port + side * .1f, $"fx_{type}_shell.png", 45);
+                if (type == WeaponType.GrenadeLauncher)
+                {
+                    player.HandleReloading();
+                    Note($"     launcher {gun.Ammo}/{gun.MagazineSize} reloading={gun.IsReloading} takes {gun.ReloadTime}");
+                    for (int i = 0; i < 6; i++) { level(); yield return null; }
+                    Check("GrenadeLauncher: drops its empties on reload", rig.Effects.ShellsFlying >= 1, $"{rig.Effects.ShellsFlying}");
+                    Shoot(port + side * .5f + flat * .35f + Vector3.up * .1f, port - Vector3.up * .1f, "fx_GrenadeLauncher_shell.png", 45);
+                }
+                for (float t = Time.time + 2f; Time.time < t;) { level(); yield return null; }
+                Check($"{type}: shells are cleared away", rig.Effects.ShellsFlying == 0, $"{rig.Effects.ShellsFlying}");
+            }
+        }
+
+        private static Vector3 player_Eye() => HD_PlayerCamera.GetCamera().transform.position;
+
         private IEnumerator Controls(WeaponRig rig)
         {
             var player = HD_Player.Player1;
@@ -792,6 +878,8 @@ namespace HotdVrPlus.Test
                 Plugin.Version[type].Value = "standard";
                 level(); yield return null;
             }
+
+            if (Part("effects")) yield return EffectsLook(rig, player, holder, level, side, flat);
 
             if (Only == "body")
             {
@@ -941,7 +1029,7 @@ namespace HotdVrPlus.Test
             // --- pause, and the options inside the pause menu
             Func<bool> paused = () => MegaPixel.ApplicationManagement.MP_ApplicationManager.IsPaused;
             Func<bool> inOptions = () => MP_MenuNavigationManager.GetOpenedMenu() != null && MP_MenuNavigationManager.GetOpenedMenu().GetPathToRoot().Any(m => m is HD_OptionsMenu && m.State == MP_Menu.MenuState.Open);
-            Check("typing in another window does not reach the game", Rewired.ReInput.controllers.Keyboard.enabled == Application.isFocused && Rewired.ReInput.controllers.Mouse.enabled == Application.isFocused, $"focused={Application.isFocused}");
+            Check("typing in another window does not reach the game", Rewired.ReInput.controllers.Keyboard.enabled == VrPad.Focused() && Rewired.ReInput.controllers.Mouse.enabled == VrPad.Focused(), $"focused={VrPad.Focused()}");
             Set(false, upper: true); yield return new WaitForSecondsRealtime(1.5f);
             Check("B pauses and opens the options", paused() && inOptions(), $"{MP_MenuNavigationManager.GetOpenedMenu()}");
             Set(false); yield return new WaitForSecondsRealtime(1);

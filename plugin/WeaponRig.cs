@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using MegaPixel.ApplicationManagement;
 using UnityEngine;
 
@@ -43,6 +44,7 @@ namespace HotdVrPlus
         public WeaponModel Model => models.TryGetValue(Shown, out var m) ? m : null;
         public bool TwoHandHeld { get; private set; }
         public ClipReload Clips { get; private set; }
+        public ShotEffects Effects { get; private set; }
         public Ray AimRay { get; private set; }
         /// <summary>True while an eye is lined up behind the sights.</summary>
         public bool Sighted { get; private set; }
@@ -62,6 +64,7 @@ namespace HotdVrPlus
         private int filterFrame = -1;
         private float twoHandBlend, kick, climb, slide, reloadTime = 1f, drumAngle, drumTarget;
         private bool wasReloading;
+        private int lastAmmo;
         private float nextMaterialTry;
 
         public static void Create(Transform holder)
@@ -77,6 +80,7 @@ namespace HotdVrPlus
             recoil = new GameObject("Recoil").transform;
             recoil.SetParent(transform, false);
             foreach (var type in Feels.Keys) LoadVersion(type);
+            Effects = new ShotEffects(Plugin.ModelDir, recoil);
             CreateLaser();
             Application.onBeforeRender += PlaceForRender;
             Plugin.Log.LogInfo($"Ready with {models.Count} of {Feels.Count} new weapon models.");
@@ -105,11 +109,15 @@ namespace HotdVrPlus
         private void OnDestroy()
         {
             Clips.Cancel();
+            Effects.Destroy();
             Application.onBeforeRender -= PlaceForRender;
             if (Instance == this) Instance = null;
         }
 
         // ---------------------------------------------------------------- per frame
+
+        /// <summary>The guns and the empty shells.</summary>
+        private IEnumerable<WeaponModel> AllModels => models.Values.Concat(Effects.Models);
 
         private static HD_Player Player => HD_Player.Player1;
         public static HD_Weapon Current =>
@@ -134,8 +142,8 @@ namespace HotdVrPlus
             if (Model != null && Time.unscaledTime > nextMaterialTry)
             {
                 nextMaterialTry = Time.unscaledTime + 1f;
-                if (!Model.HasFullMaterial && !WeaponModel.TryUpgrade(models.Values) && Model.MaterialLost)
-                    foreach (var m in models.Values) m.UseBasic();
+                if (!Model.HasFullMaterial && !WeaponModel.TryUpgrade(AllModels) && Model.MaterialLost)
+                    foreach (var m in AllModels) m.UseBasic();
             }
 
             Bindings.Sample();
@@ -147,6 +155,9 @@ namespace HotdVrPlus
         {
             Place();
             UpdateLaser();
+            var weapon = Current;
+            var head = HandInput.Head();
+            Effects.Update(head != null ? head.position : transform.position, weapon != null ? weapon.TargetLayer.Mask : Physics.DefaultRaycastLayers);
         }
 
         private void PlaceForRender()
@@ -161,6 +172,7 @@ namespace HotdVrPlus
             if (type == Shown && (Model == null || Model.Root.activeSelf)) return;
             foreach (var pair in models) pair.Value.Root.SetActive(pair.Key == type);
             Shown = type;
+            Effects.Hide();
             TwoHandHeld = false;
             kick = climb = slide = 0;
             reloadTime = 1f;
@@ -366,6 +378,7 @@ namespace HotdVrPlus
             climb = Mathf.Min(climb + feel.Climb * brace * Plugin.RecoilAmount.Value, feel.Climb * 2f);
             slide = 1f;
             drumTarget += 60f;
+            if (Model != null && Shown == weapon.WeaponType) Effects.Fire(Shown, Model);
             if (!Plugin.HapticsOn.Value) return;
             HandInput.Pulse(HandInput.GunIsLeft, feel.Strength, feel.Seconds);
             if (TwoHandHeld) HandInput.Pulse(!HandInput.GunIsLeft, feel.Strength * 0.6f, feel.Seconds);
@@ -386,7 +399,15 @@ namespace HotdVrPlus
             if (drumAngle >= 360f && drumTarget >= 360f) { drumAngle -= 360f; drumTarget -= 360f; }
 
             bool reloading = weapon != null && weapon.IsReloading;
-            if (reloading && !wasReloading) reloadTime = 0f;
+            if (reloading && !wasReloading)
+            {
+                reloadTime = 0f;
+                if (Model != null) Effects.Reload(Shown, Model);
+            }
+            // A gun that is refilled at once never says it is reloading.
+            int ammo = weapon != null ? weapon.Ammo : 0;
+            if (ammo > lastAmmo && Model != null) Effects.Reload(Shown, Model);
+            lastAmmo = ammo;
             wasReloading = reloading;
             float length = weapon != null ? Mathf.Max(weapon.ReloadTime, 0.1f) : 1f;
             reloadTime = reloading ? Mathf.Min(reloadTime + dt / length, 0.98f) : 1f;

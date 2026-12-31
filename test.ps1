@@ -2,7 +2,7 @@ param(
     [string]$GameDir = "D:\SteamLibrary\steamapps\common\THE HOUSE OF THE DEAD Remake",
     [string]$RunDir = "$PSScriptRoot\build\testrun",
     [int]$Seconds = 200,
-    [string[]]$Parts = @("pad", "looks", "controls", "realistic", "menu"),   # also: speed, profile, scripts, vr (on the real headset)
+    [string[]]$Parts = @("pad", "looks", "effects", "controls", "realistic", "menu"),   # also: speed, profile, scripts, vr (on the real headset)
     [string]$GameArgs = "-force-gfx-mt"   # with no window Unity draws on one thread; real play does not, so timings force it
 )
 # Headless test: no window, no sound, no headset, no Steam, no saving. The installed game is only read.
@@ -23,7 +23,7 @@ if (-not (Test-Path "$RunDir\$exe")) {
 $mine = "$RunDir\BepInEx\plugins\HotdVrPlus"
 New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item "$PSScriptRoot\build\HotdVrPlus.Test\HotdVrPlus.Test.dll" $mine
-Get-ChildItem $out -File | Where-Object { $_.Name -match '^(result\.txt|player\.log|(game|eye|ads|clip|menu)_.*\.png)$' } | Remove-Item
+Get-ChildItem $out -File | Where-Object { $_.Name -match '^(result\.txt|player\.log|(game|eye|ads|clip|menu|fx)_.*\.png)$' } | Remove-Item
 foreach ($part in $Parts) { if (Test-Path "$out\$part") { Remove-Item "$out\$part" -Recurse } }
 
 $vr = $Parts -contains "vr"

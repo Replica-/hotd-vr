@@ -16,6 +16,9 @@ $runtime = "$PSScriptRoot\build\runtime"
 # Where each file goes, and where it comes from.
 $files = [ordered]@{ "$target\HotdVrPlus.dll" = "$PSScriptRoot\build\HotdVrPlus\HotdVrPlus.dll" }
 foreach ($m in $models) { foreach ($end in ".hvm", "_base.png", "_mrao.png", "_normal.png") { $files["$target\weapons\$m$end"] = "$PSScriptRoot\build\weapons\$m$end" } }
+foreach ($s in "pistol", "assaultrifle", "grenadelauncher") { foreach ($end in ".hvm", "_base.png", "_mrao.png", "_normal.png") { $files["$target\weapons\shell_$s$end"] = "$PSScriptRoot\build\weapons\shell_$s$end" } }
+foreach ($k in "pistol", "rifle", "launcher", "gas") { foreach ($view in "side", "front") { $files["$target\weapons\flash_${k}_$view.png"] = "$PSScriptRoot\build\weapons\flash_${k}_$view.png" } }
+$files["$target\THIRD-PARTY-LICENSES.txt"] = "$PSScriptRoot\THIRD-PARTY-LICENSES.txt"
 foreach ($f in "Unity.InputSystem.dll", "Unity.XR.Management.dll", "Unity.XR.OpenXR.dll") { $files["$target\$f"] = "$runtime\managed\$f" }
 # Unity only looks for these inside the game's data folder.
 foreach ($f in "Plugins\x86_64\UnityOpenXR.dll", "Plugins\x86_64\openxr_loader.dll", "UnitySubsystems\UnityOpenXR\UnitySubsystemsManifest.json") { $files["$GameDir\$data\$f"] = "$runtime\data\$f" }

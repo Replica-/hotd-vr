@@ -33,8 +33,8 @@ WelcomeLabel2=This lets you play THE HOUSE OF THE DEAD: Remake in VR, with motio
 SelectDirDesc=Where is the game installed?
 SelectDirLabel3=Setup will add the files to the game in this folder. No game file is changed.
 SelectDirBrowseLabel=If this is not the folder with "{#GameExe}", click Browse.
-FinishedLabelNoIcons=The mod is installed. Start SteamVR first, then the game. The settings are on the VR tab in the game's options.%n%nFor a 120 Hz headset, set Graphics detail to Fastest.
-FinishedLabel=The mod is installed. Start SteamVR first, then the game. The settings are on the VR tab in the game's options.%n%nFor a 120 Hz headset, set Graphics detail to Fastest.
+FinishedLabelNoIcons=The mod is installed. Start SteamVR first, then the game. The settings are on the VR tab in the game's options.%n%nIf it is not smooth, set Graphics detail to Fastest.
+FinishedLabel=The mod is installed. Start SteamVR first, then the game. The settings are on the VR tab in the game's options.%n%nIf it is not smooth, set Graphics detail to Fastest.
 
 [Files]
 Source: "build\HotdVrPlus\HotdVrPlus.dll"; DestDir: "{#Mine}"; Flags: ignoreversion
@@ -46,6 +46,8 @@ Source: "build\weapons\*.hvm"; DestDir: "{#Mine}\weapons"; Flags: ignoreversion
 Source: "build\weapons\*_base.png"; DestDir: "{#Mine}\weapons"; Flags: ignoreversion
 Source: "build\weapons\*_mrao.png"; DestDir: "{#Mine}\weapons"; Flags: ignoreversion
 Source: "build\weapons\*_normal.png"; DestDir: "{#Mine}\weapons"; Flags: ignoreversion
+Source: "build\weapons\flash_*.png"; DestDir: "{#Mine}\weapons"; Flags: ignoreversion
+Source: "THIRD-PARTY-LICENSES.txt"; DestDir: "{#Mine}"; Flags: ignoreversion
 
 [UninstallDelete]
 ; Only when empty, in case install.ps1 made these folders before.

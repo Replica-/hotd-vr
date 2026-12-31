@@ -164,7 +164,7 @@ namespace HotdVrPlus
 
         // ---------------------------------------------------------------- what the game sees. The real mouse keeps working.
 
-        private bool Real => !pointing && Application.isFocused && Time.unscaledTime < mouseUntil;
+        private bool Real => !pointing && VrPad.Focused() && Time.unscaledTime < mouseUntil;
         int IMouseInputSource.playerId => 0;
         bool IMouseInputSource.enabled => true;
         bool IMouseInputSource.locked => false;
@@ -175,7 +175,7 @@ namespace HotdVrPlus
         {
             get
             {
-                if (!pointing) return Application.isFocused ? Input.mouseScrollDelta : Vector2.zero;
+                if (!pointing) return VrPad.Focused() ? Input.mouseScrollDelta : Vector2.zero;
                 float y = HandInput.Read(false).Stick.y;
                 return Mathf.Abs(y) < 0.2f ? Vector2.zero : new Vector2(0, y * 20 * Time.unscaledDeltaTime);
             }
