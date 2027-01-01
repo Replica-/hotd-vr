@@ -1,4 +1,5 @@
-"""Studio pictures of the finished weapons and shells for the readme: blender -b --factory-startup -P blender/gallery.py -- <out folder>"""
+"""Studio pictures of the finished weapons and shells for the readme: blender -b --factory-startup -P blender/gallery.py -- <out folder> [weapon ...]
+With names it renders only those weapons and leaves out the shells."""
 import glob
 import math
 import os
@@ -11,7 +12,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from shells import make_shell
 
-OUT = os.path.abspath(sys.argv[sys.argv.index("--") + 1])
+OUT, *ONLY = sys.argv[sys.argv.index("--") + 1:]
+OUT = os.path.abspath(OUT)
 os.makedirs(OUT, exist_ok=True)
 
 
@@ -45,6 +47,7 @@ def shoot(name, middle, way, scale, width, height, light_scale):
 
 
 for file in sorted(glob.glob(os.path.join(HERE, "..", "assets", "weapons", "*.blend"))):
+    if ONLY and os.path.splitext(os.path.basename(file))[0] not in ONLY: continue
     bpy.ops.wm.open_mainfile(filepath=os.path.abspath(file), load_ui=False)
     for o in list(bpy.data.objects):
         if o.type != "MESH": bpy.data.objects.remove(o)
@@ -56,6 +59,10 @@ for file in sorted(glob.glob(os.path.join(HERE, "..", "assets", "weapons", "*.bl
     a, u = [p.dot(across) for p in points], [p.dot(up) for p in points]
     middle = across * (max(a) + min(a)) / 2 + up * (max(u) + min(u)) / 2 + way * (low + high).dot(way) / 2
     shoot(os.path.splitext(os.path.basename(file))[0], middle, way, max(max(a) - min(a), (max(u) - min(u)) * 1.6) * 1.1, 640, 400, 1)
+
+if ONLY:
+    print("GALLERY done")
+    sys.exit()
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.preferences.addons["cycles"]

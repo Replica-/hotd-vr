@@ -12,7 +12,7 @@ if ($newer) { throw "Run build.ps1 first. Changed since the last build: $($newer
 if (@(Get-ChildItem "$PSScriptRoot\build\runtime" -Recurse -File).Count -lt 26) { throw "build\runtime is not complete. Run get-runtime.ps1." }
 $weapons = "$PSScriptRoot\build\weapons"
 $models = @(Get-ChildItem $weapons -Filter *.hvm)
-if ($models.Count -ne 19) { throw "Expected 15 weapon models, 3 shells and the glove in build\weapons, found $($models.Count). Run build-weapons.ps1." }
+if ($models.Count -ne 23) { throw "Expected 19 weapon models, 3 shells and the glove in build\weapons, found $($models.Count). Run build-weapons.ps1." }
 foreach ($m in $models) {
     foreach ($map in "base", "mrao", "normal") {
         if (-not (Test-Path "$weapons\$($m.BaseName)_$map.png")) { throw "Missing $($m.BaseName)_$map.png. Run build-weapons.ps1." }

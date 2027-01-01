@@ -1,13 +1,28 @@
-"""Lays the pictures from gallery.py out for the readme. Needs Pillow."""
+"""Lays the pictures for the readme out. Needs Pillow.
+From gallery.py (build/gallery): docs/assets-weapons.jpg and docs/assets-shells.jpg.
+From "test.ps1 -Parts looks" (build/testout/looks): docs/guns.jpg and docs/sights.jpg."""
 from PIL import Image, ImageDraw, ImageFont
-import os, sys
+import os
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace("\\", "/")
-G, D = R + "/build/gallery/", R + "/docs/"
-rows=[("pistol","Pistol",("standard","compact","hunter")),("assaultrifle","Assault rifle",("standard","cqb","marksman")),("crossbow","Crossbow",("standard","scout","tactical")),("grenadelauncher","Grenade launcher",("standard","sawnoff","heavy")),("stakegun","Stake gun",("standard","silver","industrial"))]
-s=Image.new("RGB",(1920,2000)); d=ImageDraw.Draw(s); f=ImageFont.truetype("C:/Windows/Fonts/segoeui.ttf",26)
-for y,(w,label,vs) in enumerate(rows):
-    for x,v in enumerate(vs):
-        s.paste(Image.open(G+w+("" if v=="standard" else "_"+v)+".png").convert("RGB"),(x*640,y*400))
-        d.text((x*640+18,y*400+12),f"{label}: {v.replace('cqb','CQB')}",font=f,fill=(225,225,228))
-s.save(D+"assets-weapons.jpg",quality=88)
-Image.open(G+"shells.png").convert("RGB").save(D+"assets-shells.jpg",quality=90)
+G, L, D = R + "/build/gallery/", R + "/build/testout/looks/", R + "/docs/"
+ROWS = [("Pistol", "Pistol", ("black", "standard", "compact", "hunter")), ("AssaultRifle", "Assault rifle", ("black", "standard", "cqb", "marksman")),
+        ("GrenadeLauncher", "Grenade launcher", ("black", "standard", "sawnoff", "heavy")), ("StakeGun", "Stake gun", ("black", "standard", "silver", "industrial")),
+        ("Crossbow", "Crossbow", ("standard", "scout", "tactical"))]
+NAMES = {"cqb": "CQB", "sawnoff": "sawn-off"}
+
+
+def sheet(file, w, h, quality, picture, part=(0, 0, 1, 1)):
+    s = Image.new("RGB", (w * 4, h * len(ROWS)), (14, 14, 16)); d = ImageDraw.Draw(s); f = ImageFont.truetype("C:/Windows/Fonts/segoeui.ttf", 22)
+    for y, (gun, label, versions) in enumerate(ROWS):
+        for x, v in enumerate(versions):
+            i = Image.open(picture(gun, v)).convert("RGB")
+            i = i.crop([round(p * (i.width, i.height)[n % 2]) for n, p in enumerate(part)])
+            s.paste(i.resize((w, h), Image.LANCZOS), (x * w, y * h))
+            d.text((x * w + 14, y * h + 8), f"{label}: {NAMES.get(v, v)}", font=f, fill=(228, 228, 230), stroke_width=2, stroke_fill=(20, 20, 22))
+    s.save(D + file, quality=quality)
+
+
+sheet("assets-weapons.jpg", 480, 300, 88, lambda gun, v: G + gun.lower() + ("" if v == "standard" else "_" + v) + ".png")
+sheet("guns.jpg", 480, 270, 88, lambda gun, v: f"{L}game_{gun}_{v}.png", (0, .17, .76, .93))
+sheet("sights.jpg", 480, 270, 88, lambda gun, v: f"{L}ads_{gun}_{v}.png", (.14, .22, .86, .94))
+Image.open(G + "shells.png").convert("RGB").save(D + "assets-shells.jpg", quality=90)

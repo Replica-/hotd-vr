@@ -1,10 +1,10 @@
 # House of the Dead VR Plus
 
 A VR mod for THE HOUSE OF THE DEAD: Remake. It starts the headset, tracks your head and hands, and gives you
-guns you really aim, two ways to reload, buttons you can change, and 15 weapon models made in Blender
+guns you really aim, two ways to reload, buttons you can change, and 19 weapon models made in Blender
 (several versions of each gun). You need your own copy of the game. It changes no game files and needs no other mod.
 
-![Aiming the pistol at a zombie in the first level](docs/level.jpg)
+![Aiming the assault rifle at a zombie in the first level](docs/level.jpg)
 
 ## Install
 
@@ -24,7 +24,7 @@ Point at a menu with the gun and pull the trigger to choose. Pulling the other t
 The right stick scrolls a list. The controllers also work like a gamepad: left stick to move, A to choose, B to go back,
 and the grips to change tabs. Press both sticks to put yourself back in the middle.
 
-![Pointing at the VR options with the gun](docs/menu.jpg)
+![Choosing a pistol in the VR options by pointing with the gun](docs/menu.jpg)
 
 ## Controls
 
@@ -77,7 +77,7 @@ hides, and the gun is steadier.
 
 Four versions of the pistol, assault rifle, grenade launcher and stake gun and three of the crossbow, changed with the stick or at the top of the VR tab.
 
-![All 15 weapon models in the game](docs/guns.jpg)
+![All 19 weapon models in the game](docs/guns.jpg)
 
 Each gun has its own muzzle flash, and the pistol and rifle throw out brass shells. The grenade launcher drops its empties
 when you reload. The crossbow keeps the game's own effect.
@@ -93,6 +93,8 @@ when you reload. The crossbow keeps the game's own effect.
   it fires again: grab the slide or bolt, pull it back and let go. You can take a clip before ejecting the old one, to have
   it ready: it goes in as soon as the gun is empty. Clips and the slide are taken with the grip or the trigger of that hand. A round left in the chamber can still be fired, and then no cocking is needed.
   The crossbow, grenade launcher and stake gun have no clip and always use Arcade.
+
+![The gloved hand pushing a new clip into the pistol](docs/reload.jpg)
 
 If the clips are too high or low for you, change "Belt height below head". If the gun points too high or low
 in your hand, change "Gun angle in hand". Settings are saved in `BepInEx\config\HotdVrPlus.cfg`.
@@ -126,7 +128,7 @@ The models and pictures here were made in Blender for this mod.
 
 **Weapons**, all versions:
 
-![All 15 weapons in the studio](docs/assets-weapons.jpg)
+![All 19 weapons in the studio](docs/assets-weapons.jpg)
 
 **The glove and the clip pouch**: `blender/glove.py` builds them, with one shape for every grip.
 

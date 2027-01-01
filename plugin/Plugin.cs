@@ -11,7 +11,7 @@ namespace HotdVrPlus
     public enum LaserMode { Off, Dot, Beam, Normal }
 
     /// <summary>Plays THE HOUSE OF THE DEAD: Remake in VR.</summary>
-    [BepInPlugin(Id, "House of the Dead VR Plus", "0.4.0")]
+    [BepInPlugin(Id, "House of the Dead VR Plus", "0.5.0")]
     [BepInIncompatibility("TheHouseOfTheDead_VR")]   // two VR mods would both start the headset
     public class Plugin : BaseUnityPlugin
     {

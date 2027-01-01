@@ -30,7 +30,7 @@ SolidCompression=yes
 SetupLogging=yes
 
 [Messages]
-WelcomeLabel2=This lets you play THE HOUSE OF THE DEAD: Remake in VR, with motion controls, two ways to reload, changeable buttons and 15 weapon models.%n%nYou need the game and a headset that works with SteamVR or another OpenXR program. Close the game before you continue.
+WelcomeLabel2=This lets you play THE HOUSE OF THE DEAD: Remake in VR, with motion controls, two ways to reload, changeable buttons and 19 weapon models.%n%nYou need the game and a headset that works with SteamVR or another OpenXR program. Close the game before you continue.
 SelectDirDesc=Where is the game installed?
 SelectDirLabel3=Setup will add the files to the game in this folder. No game file is changed.
 SelectDirBrowseLabel=If this is not the folder with "{#GameExe}", click Browse.
