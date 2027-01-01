@@ -19,7 +19,7 @@ namespace HotdVrPlus
         public Vector3 Anchor(string name) => Anchors.TryGetValue(name, out var v) ? v : Vector3.zero;
         public Transform Part(string name) => Parts.TryGetValue(name, out var t) ? t : null;
 
-        public static WeaponModel Load(string dir, string name, Transform parent)
+        public static WeaponModel Load(string dir, string name, Transform parent, bool changing = false)
         {
             var model = new WeaponModel { Root = new GameObject("VrPlus_" + name) };
             try
@@ -30,7 +30,7 @@ namespace HotdVrPlus
                 {
                     if (Encoding.ASCII.GetString(r.ReadBytes(4)) != "HVP1") throw new InvalidDataException("not a weapon file");
                     for (int i = r.ReadInt32(); i > 0; i--) { var key = ReadString(r); model.Anchors[key] = ReadVector(r); }
-                    for (int i = r.ReadInt32(); i > 0; i--) model.ReadPart(r);
+                    for (int i = r.ReadInt32(); i > 0; i--) model.ReadPart(r, changing);
                 }
                 model.UseBasic();
                 return model;
@@ -51,7 +51,7 @@ namespace HotdVrPlus
                 if (o != null) UnityEngine.Object.Destroy(o);
         }
 
-        private void ReadPart(BinaryReader r)
+        private void ReadPart(BinaryReader r, bool changing)
         {
             string name = ReadString(r);
             Vector3 pivot = ReadVector(r);
@@ -69,7 +69,7 @@ namespace HotdVrPlus
             mesh.vertices = pos; mesh.normals = nrm; mesh.uv = uv; mesh.triangles = tris;
             mesh.RecalculateTangents();
             mesh.RecalculateBounds();
-            mesh.UploadMeshData(true);
+            mesh.UploadMeshData(!changing);
 
             var go = new GameObject(name);
             go.transform.SetParent(Root.transform, false);

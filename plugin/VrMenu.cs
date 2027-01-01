@@ -43,6 +43,18 @@ namespace HotdVrPlus
             page.SetDefaultSelection(rows[0].Dropdown);
         }
 
+        public static bool Shown(HD_OptionsMenu options) => options.ChildMenus.Any(m => m != null && m.name == "group_VrPlusOptions" && m.State == MP_Menu.MenuState.Open);
+
+        /// <summary>Asks for the VR tab of options that are open. False while they are still opening.</summary>
+        public static bool Show(HD_OptionsMenu options)
+        {
+            var now = MP_MenuNavigationManager.GetOpenedMenu();
+            var tab = options.GetComponentsInChildren<MP_Button>(true).FirstOrDefault(b => b.name == "btn_VrPlus");
+            if (tab == null || now == null || now == options || now.State != MP_Menu.MenuState.Open || !now.GetPathToRoot().Contains(options)) return false;
+            tab.onClick.Invoke();
+            return true;
+        }
+
         // ---------------------------------------------------------------- page, tab and rows
 
         private static MP_Menu AddPage(HD_OptionsMenu options, HD_DisplaySettingsMenu source)
@@ -162,9 +174,51 @@ namespace HotdVrPlus
         private static string Words(object name) => Regex.Replace(name.ToString(), "(?<=[a-z])(?=[A-Z])", " ");
         private static string Sentence(object name) { var w = Words(name); return w.Substring(0, 1) + w.Substring(1).ToLowerInvariant(); }
 
+        private static readonly LaserMode[] Crosshairs = { LaserMode.Normal, LaserMode.Dot, LaserMode.Beam, LaserMode.Off };
+        private static readonly int[] Lines = { 0, 1080, 1440 };
+
         public static List<Row> Rows()
         {
-            var rows = new List<Row> { Choice("Reload style", Plugin.Reloading) };
+            var hands = new[] { "Right", "Left", "The one that fires" };
+            var rows = new List<Row>();
+            foreach (var pair in WeaponRig.Versions)
+            {
+                var entry = Plugin.Version[pair.Key];
+                rows.Add(new Row
+                {
+                    Label = Sentence(pair.Key),
+                    Options = pair.Value.Select(v => v == "cqb" ? "CQB" : v.Substring(0, 1).ToUpperInvariant() + v.Substring(1)).ToArray(),
+                    Get = () => Array.IndexOf(pair.Value, entry.Value),
+                    Set = i => entry.Value = pair.Value[i],
+                });
+            }
+            // Then the VR options of The Typing of the Dead's mod, in the same order.
+            rows.AddRange(new[]
+            {
+                Choice("Reload", Plugin.Reloading),
+                new Row
+                {
+                    Label = "Crosshair", Options = new[] { "Normal", "On the target", "Laser pointer", "Off" },
+                    Get = () => Array.IndexOf(Crosshairs, Plugin.Laser.Value), Set = i => Plugin.Laser.Value = Crosshairs[i],
+                },
+                OnOff("Muzzle flash", Plugin.MuzzleFlash),
+                OnOff("Steady camera", Plugin.SteadyCamera),
+                new Row
+                {
+                    Label = "Gun hand", Options = hands,
+                    Get = () => Plugin.EitherHand.Value ? 2 : Plugin.LeftHanded.Value ? 1 : 0,
+                    Set = i => { Plugin.EitherHand.Value = i == 2; if (i < 2) Plugin.LeftHanded.Value = i == 1; },
+                },
+                Number("Belt height below head", Plugin.WaistDrop, "0.00 m", .4f, .45f, .5f, .55f, .6f, .65f, .7f, .75f, .8f),
+                Number("In-game display distance", Plugin.DisplayDistance, "0 m", 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12),
+                new Row
+                {
+                    Label = "Menu and display resolution", Options = new[] { "As the game", "1080p", "1440p" },
+                    Get = () => Array.IndexOf(Lines, Plugin.DisplayLines.Value), Set = i => { Plugin.DisplayLines.Value = Lines[i]; VrPanel.UseLines(); },
+                },
+                OnOff("Vibration", Plugin.HapticsOn),
+                new Row { Label = "Recentre view", Options = new[] { "No", "Recentre now" }, Get = () => 0, Set = i => { if (i == 1 && VrRig.Instance != null) VrRig.Instance.Recentre(); } },
+            });
             foreach (var action in Bindings.AllActions)
                 rows.Add(new Row
                 {
@@ -174,28 +228,13 @@ namespace HotdVrPlus
                     Set = i => Bindings.Set(action, (VrButton)i),
                 });
             rows.Add(Number("Off-screen angle", Plugin.OffScreenAngle, "0'°'", 25, 30, 35, 40, 45, 50, 60, 70));
-            rows.Add(Number("Clip height below head", Plugin.WaistDrop, "0.00 m", .4f, .45f, .5f, .55f, .6f, .65f, .7f, .75f, .8f));
             rows.Add(Number("Gun angle in hand", Plugin.GripAngle, "+0'°';-0'°';0'°'", -60, -50, -40, -30, -25, -20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30, 40, 50, 60));
             rows.Add(Number("Steadiness", Plugin.Smoothing, "0%", 0, .1f, .2f, .3f, .4f, .5f, .6f, .7f, .8f, .9f, 1));
-            rows.Add(new Row { Label = "Gun hand", Options = new[] { "Right", "Left" }, Get = () => Plugin.LeftHanded.Value ? 1 : 0, Set = i => Plugin.LeftHanded.Value = i == 1 });
             rows.Add(OnOff("Two-handed aiming", Plugin.TwoHanded));
             rows.Add(OnOff("Aim down sights", Plugin.SightAim));
-            rows.Add(Choice("Laser", Plugin.Laser));
             rows.Add(Number("Recoil", Plugin.RecoilAmount, "0%", 0, .25f, .5f, .75f, 1, 1.25f, 1.5f, 2));
-            rows.Add(OnOff("Weapon vibration", Plugin.HapticsOn));
             rows.Add(Choice("Graphics detail", Plugin.Detail));
             rows.Add(Number("Sharpness", Plugin.Sharpness, "0%", .5f, .6f, .7f, .75f, .8f, .85f, .9f, .95f, 1, 1.1f, 1.2f, 1.3f, 1.4f, 1.5f));
-            foreach (var pair in WeaponRig.Versions)
-            {
-                var entry = Plugin.Version[pair.Key];
-                rows.Add(new Row
-                {
-                    Label = Sentence(pair.Key) + " version",
-                    Options = pair.Value.Select(v => v == "cqb" ? "CQB" : v.Substring(0, 1).ToUpperInvariant() + v.Substring(1)).ToArray(),
-                    Get = () => Array.IndexOf(pair.Value, entry.Value),
-                    Set = i => entry.Value = pair.Value[i],
-                });
-            }
             rows.Add(new Row { Label = "Reset buttons", Options = new[] { "No", "Reset now" }, Get = () => 0, Set = i => { if (i == 1) Bindings.ResetAll(); } });
             return rows;
         }
@@ -207,6 +246,7 @@ namespace HotdVrPlus
                 case VrAction.Reload: return "Reload / eject clip";
                 case VrAction.ReleaseSlide: return "Cock gun";
                 case VrAction.Pause: return "Pause / options";
+                case VrAction.VrOptions: return "VR options";
                 case VrAction.Grab: return "Grab with other hand";
                 case VrAction.NextVersion: return "Change gun version";
                 default: return Sentence(action);

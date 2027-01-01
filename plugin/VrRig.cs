@@ -87,6 +87,7 @@ namespace HotdVrPlus
             {
                 var angles = Game.transform.eulerAngles;
                 transform.SetPositionAndRotation(Game.transform.position, Quaternion.Euler(0, angles.y, angles.z));
+                if (Plugin.SteadyCamera.Value) Steady(Game.transform.position, angles.y); else steadyKnown = false;
             }
             if (!Tracking) return;
             bool seen = Track(XRNode.CenterEye, Head.transform);
@@ -97,6 +98,29 @@ namespace HotdVrPlus
             waiting = 0;
             room.localRotation = Quaternion.Euler(0, -Yaw(Head.transform.localRotation), 0);
             room.localPosition = -(room.localRotation * Head.transform.localPosition);
+        }
+
+        private Vector3 steadyAt, steadyFrom;
+        private float steadyYaw, steadyYawFrom;
+        private int steadyFrame;
+        private bool steadyKnown;
+
+        /// <summary>Follows the game's camera softly: up and down most of all, because that is every step it takes.</summary>
+        private void Steady(Vector3 to, float yaw)
+        {
+            if (steadyFrame != Time.frameCount) { steadyFrame = Time.frameCount; steadyFrom = steadyAt; steadyYawFrom = steadyYaw; }
+            float dt = Time.deltaTime;
+            // A cut to another place is not a movement.
+            bool jump = !steadyKnown || !WeaponRig.InPlay || (to - steadyFrom).sqrMagnitude > 1.5f * 1.5f || Mathf.Abs(Mathf.DeltaAngle(steadyYawFrom, yaw)) > 70;
+            if (jump) { steadyAt = steadyFrom = to; steadyYaw = steadyYawFrom = yaw; }
+            else
+            {
+                float along = 1 - Mathf.Exp(-dt / 0.08f), up = 1 - Mathf.Exp(-dt / 0.30f);
+                steadyAt = new Vector3(Mathf.Lerp(steadyFrom.x, to.x, along), Mathf.Lerp(steadyFrom.y, to.y, up), Mathf.Lerp(steadyFrom.z, to.z, along));
+                steadyYaw = Mathf.LerpAngle(steadyYawFrom, yaw, 1 - Mathf.Exp(-dt / 0.12f));
+            }
+            steadyKnown = true;
+            transform.SetPositionAndRotation(steadyAt, Quaternion.Euler(0, steadyYaw, 0));
         }
 
         private float waiting;

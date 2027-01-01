@@ -54,11 +54,13 @@ Source: "build\weapons\*_base.png"; DestDir: "{#Mine}\weapons"; Flags: ignorever
 Source: "build\weapons\*_mrao.png"; DestDir: "{#Mine}\weapons"; Flags: ignoreversion
 Source: "build\weapons\*_normal.png"; DestDir: "{#Mine}\weapons"; Flags: ignoreversion
 Source: "build\weapons\flash_*.png"; DestDir: "{#Mine}\weapons"; Flags: ignoreversion
+Source: "build\sounds\*.wav"; DestDir: "{#Mine}\sounds"; Flags: ignoreversion
 Source: "THIRD-PARTY-LICENSES.txt"; DestDir: "{#Mine}"; Flags: ignoreversion
 
 [UninstallDelete]
 ; Only when empty, in case install.ps1 made these folders before.
 Type: dirifempty; Name: "{#Mine}\weapons"
+Type: dirifempty; Name: "{#Mine}\sounds"
 Type: dirifempty; Name: "{#Mine}"
 Type: dirifempty; Name: "{#Data}\UnitySubsystems\UnityOpenXR"
 Type: dirifempty; Name: "{#Data}\UnitySubsystems"

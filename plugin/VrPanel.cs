@@ -85,6 +85,13 @@ namespace HotdVrPlus
         /// <summary>The place in the world of a point on a menu.</summary>
         public Vector3 WorldOf(Vector2 pixel) => screen.transform.TransformPoint(pixel.x / menus.width - 0.5f, pixel.y / menus.height - 0.5f, 0);
 
+        /// <summary>The menus are as sharp as the game's window has lines.</summary>
+        public static void UseLines()
+        {
+            int lines = Plugin.DisplayLines.Value;
+            if (lines > 0 && UnityEngine.Screen.height != lines) UnityEngine.Screen.SetResolution(lines * 16 / 9, lines, UnityEngine.Screen.fullScreenMode);
+        }
+
         /// <summary>As big as the game's window, so that the mouse still points at the right things.</summary>
         private void Resize()
         {
@@ -112,6 +119,10 @@ namespace HotdVrPlus
         private void Update()
         {
             Resize();
+            // Further away but as much bigger, so it looks the same size. Menus stay near.
+            float far = WeaponRig.InPlay ? Plugin.DisplayDistance.Value : Distance;
+            transform.localPosition = Vector3.forward * far;
+            transform.localScale = Vector3.one * (far / Distance);
             if (!VrOverlay.Works) filmScreen.enabled = AnyFilm();
             if (Time.unscaledTime < next) return;
             next = Time.unscaledTime + 1;

@@ -63,9 +63,9 @@ foreach ($round in "install", "install again over it") {
     $files = Get-Mine
     $wrong = @($files | Where-Object {
         $rel = $_.FullName.Substring($mine.Length + 1)
-        $source = if ($rel -like "weapons\*") { "$PSScriptRoot\build\$rel" } elseif ($rel -like "*.txt") { "$PSScriptRoot\$rel" } elseif ($rel -like "Unity*") { "$PSScriptRoot\build\runtime\managed\$rel" } else { "$PSScriptRoot\build\HotdVrPlus\$rel" }
+        $source = if ($rel -like "weapons\*" -or $rel -like "sounds\*") { "$PSScriptRoot\build\$rel" } elseif ($rel -like "*.txt") { "$PSScriptRoot\$rel" } elseif ($rel -like "Unity*") { "$PSScriptRoot\build\runtime\managed\$rel" } else { "$PSScriptRoot\build\HotdVrPlus\$rel" }
         (Get-FileHash $source).Hash -ne (Get-FileHash $_.FullName).Hash })
-    Test-That "${round}: 86 correct files (exit $code, $($files.Count) files, $($wrong.Count) wrong)" ($code -eq 0 -and $files.Count -eq 86 -and $wrong.Count -eq 0)
+    Test-That "${round}: 100 correct files (exit $code, $($files.Count) files, $($wrong.Count) wrong)" ($code -eq 0 -and $files.Count -eq 100 -and $wrong.Count -eq 0)
 }
 foreach ($part in "loader", "data") {
     $from = "$PSScriptRoot\build\runtime\$part"; $to = if ($part -eq "data") { $data } else { $game }

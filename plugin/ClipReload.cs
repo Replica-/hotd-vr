@@ -16,7 +16,9 @@ namespace HotdVrPlus
     {
         private class State { public bool ClipIn = true, NeedsCocking; }
 
-        private const float InsertReach = 0.10f, SlideReach = 0.13f, SlideTravel = 0.034f;
+        // How near the hand has to come, in metres. Generous, because you cannot feel the gun.
+        public const float InsertReach = 0.12f, SlideReach = 0.156f;
+        private const float SlideTravel = 0.034f;
 
         private static readonly MethodInfo FinishReload = AccessTools.Method(typeof(HD_Weapon), "handleReloading");
         private readonly WeaponRig rig;
@@ -25,15 +27,19 @@ namespace HotdVrPlus
         private WeaponType inHandType;
         private Vector3 clipCentre;
         private float slideStart;
-        private bool pulledFar, wasAtWaist;
+        private bool pulledFar, wasAtWaist, justLoaded;
 
         public ClipReload(WeaponRig rig) { this.rig = rig; }
 
         // Read by the rig and the tests.
         public bool HoldingClip => inHand != null;
+        public Transform Carried => inHand != null ? inHand.transform : null;
+        public Vector3 ClipSize { get; private set; }
         public bool PullingSlide { get; private set; }
         /// <summary>How far the slide is being pulled back, 0 to 1.</summary>
         public float SlidePull { get; private set; }
+        /// <summary>Where the slide is drawn, 0 closed to 1 back. A dry gun's is locked back; taking hold of it lets it ease forward, so there is something to pull.</summary>
+        public float SlideShown(HD_Weapon weapon) => !Blocks(weapon) ? SlidePull : !PullingSlide ? 1f : pulledFar ? SlidePull : Mathf.Lerp(0.4f, 1f, SlidePull);
         public bool ClipIn(WeaponType type) => Of(type).ClipIn;
         public bool NeedsCocking(WeaponType type) => Of(type).NeedsCocking;
 
@@ -64,7 +70,7 @@ namespace HotdVrPlus
             int left = Mathf.Min(weapon.Ammo, 1);
             EmptyDisplay(weapon.Ammo - left);
             weapon.Ammo = left;
-            WeaponSound.Handle(weapon);
+            GunSound.Play(weapon, "eject");
             HandInput.Pulse(HandInput.GunIsLeft, 0.4f, 0.04f);
         }
 
@@ -76,7 +82,7 @@ namespace HotdVrPlus
         private void Cock(HD_Weapon weapon)
         {
             Of(weapon.WeaponType).NeedsCocking = false;
-            WeaponSound.Handle(weapon);
+            GunSound.Play(weapon, "forward");
             HandInput.Pulse(HandInput.GunIsLeft, 0.5f, 0.04f);
         }
 
@@ -87,21 +93,25 @@ namespace HotdVrPlus
         {
             if (!Handles(weapon) || inHand != null) return false;
             var state = Of(weapon.WeaponType);
-            if (!state.ClipIn && AtWaist(hand.position)) { TakeClip(weapon.WeaponType, hand); return true; }
-
             float toSlide = rig.DistanceTo("rack", hand.position), toFore = rig.DistanceTo("foregrip", hand.position);
-            if (toSlide < SlideReach && (Blocks(weapon) || toSlide < toFore))
-            {
-                PullingSlide = true;
-                pulledFar = false;
-                slideStart = rig.transform.InverseTransformPoint(hand.position).z;
-                return true;
-            }
-            return false;
+            // A clip can be taken at any time, to have it ready. With one still in the gun, a hand on the gun is there for the gun.
+            bool atGun = toSlide < SlideReach || toFore < WeaponRig.GrabRadius;
+            if (AtWaist(hand.position) && (!state.ClipIn || !atGun)) { TakeClip(weapon, hand); return true; }
+            if (toSlide >= SlideReach || !Blocks(weapon) && toSlide >= toFore) return false;
+            TakeSlide(hand);
+            return true;
         }
 
-        /// <summary>Every frame in play, with whether the grab button is held.</summary>
-        public void Update(HD_Weapon weapon, Transform hand, bool holding)
+        private void TakeSlide(Transform hand)
+        {
+            PullingSlide = true;
+            pulledFar = false;
+            slideStart = rig.transform.InverseTransformPoint(hand.position).z;
+            HandInput.Pulse(!HandInput.GunIsLeft, 0.35f, 0.03f);
+        }
+
+        /// <summary>Every frame in play, with whether the grab button is held and whether the hand has nothing else to hold.</summary>
+        public void Update(HD_Weapon weapon, Transform hand, bool holding, bool free)
         {
             if (!Handles(weapon) || hand == null) { Cancel(); return; }
             if (inHand != null && inHandType != weapon.WeaponType) { UnityEngine.Object.Destroy(inHand); inHand = null; }
@@ -114,28 +124,45 @@ namespace HotdVrPlus
 
             if (!holding)
             {
+                if (PullingSlide && pulledFar) LetForward(weapon);
                 PullingSlide = false;
                 SlidePull = 0;
+                justLoaded = false;
                 if (inHand != null) { Drop(inHand, Vector3.zero); inHand = null; }
                 return;
             }
+            // A closed hand that comes near a slide that has to be pulled takes hold of it by itself. The hand that just
+            // pushed the clip in is already near, so that one has to move away or open first.
+            bool near = rig.DistanceTo("rack", hand.position) < SlideReach;
+            if (!near) justLoaded = false;
+            if (near && !PullingSlide && inHand == null && free && !justLoaded && Blocks(weapon)) TakeSlide(hand);
             if (PullingSlide)
             {
-                float back = slideStart - rig.transform.InverseTransformPoint(hand.position).z;
-                SlidePull = Mathf.Clamp01(back / SlideTravel);
+                float at = rig.transform.InverseTransformPoint(hand.position).z;
+                slideStart = Mathf.Max(slideStart, at);   // reaching further forward first does not have to be pulled back twice
+                SlidePull = Mathf.Clamp01((slideStart - at) / SlideTravel);
                 if (SlidePull > 0.7f && !pulledFar)
                 {
                     pulledFar = true;
+                    GunSound.Play(weapon, "back");
                     HandInput.Pulse(!HandInput.GunIsLeft, 0.4f, 0.03f);
-                    if (Blocks(weapon)) Cock(weapon);
                 }
+                else if (SlidePull < 0.4f && pulledFar) LetForward(weapon);
             }
             if (inHand != null) CarryClip(weapon, state, hand);
         }
 
+        /// <summary>The slide runs forward again and loads a round.</summary>
+        private void LetForward(HD_Weapon weapon)
+        {
+            pulledFar = false;
+            if (Blocks(weapon)) Cock(weapon);
+            else { GunSound.Play(weapon, "forward"); HandInput.Pulse(HandInput.GunIsLeft, 0.3f, 0.03f); }
+        }
+
         public void Cancel()
         {
-            PullingSlide = false;
+            PullingSlide = pulledFar = justLoaded = false;
             SlidePull = 0;
             wasAtWaist = false;
             if (inHand != null) { UnityEngine.Object.Destroy(inHand); inHand = null; }
@@ -150,12 +177,15 @@ namespace HotdVrPlus
             return across < 0.42f && Mathf.Abs(from.y - Plugin.WaistDrop.Value) < 0.22f;
         }
 
-        private void TakeClip(WeaponType type, Transform hand)
+        private void TakeClip(HD_Weapon weapon, Transform hand)
         {
             var part = rig.Model.Part("mag");
-            clipCentre = part.GetComponent<MeshFilter>().sharedMesh.bounds.center;
+            var size = part.GetComponent<MeshFilter>().sharedMesh.bounds;
+            clipCentre = size.center;
+            ClipSize = size.size;
             inHand = Copy(part.gameObject, hand.position, rig.transform.rotation);
-            inHandType = type;
+            inHandType = weapon.WeaponType;
+            GunSound.Play(weapon, "take");
             HandInput.Pulse(!HandInput.GunIsLeft, 0.45f, 0.04f);
         }
 
@@ -165,14 +195,14 @@ namespace HotdVrPlus
             // Where the hand would be with the clip fully in.
             Vector3 home = rig.transform.TransformPoint(rig.Model.Pivots["mag"] + clipCentre);
             float away = Vector3.Distance(hand.position, home) / rig.transform.lossyScale.y;
-            var turn = Quaternion.Slerp(rig.transform.rotation, own, Mathf.InverseLerp(0.12f, 0.3f, away));
+            var turn = Quaternion.Slerp(rig.transform.rotation, own, Mathf.InverseLerp(InsertReach, 0.36f, away));
             inHand.transform.SetPositionAndRotation(hand.position - turn * Vector3.Scale(clipCentre, rig.transform.lossyScale), turn);
             if (state.ClipIn || away > InsertReach) return;
 
             UnityEngine.Object.Destroy(inHand);
             inHand = null;
-            state.ClipIn = true;
-            WeaponSound.Reload(weapon);
+            state.ClipIn = justLoaded = true;
+            GunSound.Play(weapon, "insert");
             FinishReload.Invoke(weapon, null);   // fills the ammo and tells the game's display
             HandInput.Pulse(HandInput.GunIsLeft, 0.6f, 0.05f);
             HandInput.Pulse(!HandInput.GunIsLeft, 0.6f, 0.05f);

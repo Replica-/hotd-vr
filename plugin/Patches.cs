@@ -104,7 +104,7 @@ namespace HotdVrPlus
 
         [HarmonyPatch(typeof(MP_ParticlePlayer), "Play", typeof(ParticleType), typeof(Transform), typeof(Vector3)), HarmonyPrefix]
         private static bool GameFlashPrefix(ParticleType _type) =>
-            !firing || _type != ParticleType.ShotMuzzle || !WeaponRig.Instance.Effects.Replaces(WeaponRig.Instance.Shown);
+            !firing || _type != ParticleType.ShotMuzzle || Plugin.MuzzleFlash.Value && !WeaponRig.Instance.Effects.Replaces(WeaponRig.Instance.Shown);
 
         [HarmonyPatch(typeof(HD_FlashlightController), "getRayToCrosshair"), HarmonyPrefix]
         private static bool FlashlightPrefix(ref Ray __result)
@@ -116,15 +116,43 @@ namespace HotdVrPlus
 
         // The flat game's crosshair does not follow the gun. The game has its own switch for it, which it sets in these two places.
         [HarmonyPatch(typeof(HD_Crosshair), "Awake"), HarmonyPostfix]
-        private static void CrosshairPostfix(Canvas ___crosshairCanvas) => HideCrosshair(___crosshairCanvas);
+        private static void CrosshairPostfix(HD_Crosshair __instance, Canvas ___crosshairCanvas) { crosshairs.RemoveAll(c => c == null); crosshairs.Add(__instance); HideCrosshair(__instance, ___crosshairCanvas); }
 
         [HarmonyPatch(typeof(HD_Crosshair), "onSettingsChanged"), HarmonyPostfix]
-        private static void CrosshairSettingsPostfix(Canvas ___crosshairCanvas) => HideCrosshair(___crosshairCanvas);
+        private static void CrosshairSettingsPostfix(HD_Crosshair __instance, Canvas ___crosshairCanvas) => HideCrosshair(__instance, ___crosshairCanvas);
 
-        private static void HideCrosshair(Canvas canvas)
+        private static readonly System.Collections.Generic.List<HD_Crosshair> crosshairs = new System.Collections.Generic.List<HD_Crosshair>();
+        private static readonly AccessTools.FieldRef<HD_Crosshair, Canvas> CrosshairCanvas = AccessTools.FieldRefAccess<HD_Crosshair, Canvas>("crosshairCanvas");
+
+        private static void HideCrosshair(HD_Crosshair crosshair, Canvas canvas)
         {
-            if (WeaponRig.Instance != null && canvas != null) canvas.enabled = false;
+            if (WeaponRig.Instance != null && canvas != null) canvas.enabled = Plugin.Laser.Value == LaserMode.Normal && crosshair.OwnedByPlayer == PlayerType.Player1;
         }
+
+        /// <summary>Shows the game's crosshair where the gun points, or hides it.</summary>
+        public static void MoveCrosshair(bool show, Vector3 target)
+        {
+            foreach (var c in crosshairs)
+            {
+                if (c == null) continue;
+                var canvas = CrosshairCanvas(c);
+                bool on = show && c.OwnedByPlayer == PlayerType.Player1;
+                Vector3 eye = VrRig.Instance.Head.transform.position;
+                Vector2 pixel = default;
+                on = on && VrPanel.Instance.Hit(new Ray(eye, target - eye), out pixel, out _);
+                if (canvas.enabled != on) canvas.enabled = on;
+                if (on) c.transform.position = VrPanel.Instance.Camera.ScreenToWorldPoint(new Vector3(pixel.x, pixel.y, canvas.rootCanvas.planeDistance));
+            }
+        }
+
+        // Steady camera: the game's own shaking makes you ill in a headset.
+        private static bool Moves => VrRig.Instance == null || !Plugin.SteadyCamera.Value;
+        [HarmonyPatch(typeof(HD_CameraShake), "startShake"), HarmonyPrefix]
+        private static bool ShakePrefix() => Moves;
+        [HarmonyPatch(typeof(HD_CameraWeaponRecoil), "apply"), HarmonyPrefix]
+        private static bool GunKickPrefix() => Moves;
+        [HarmonyPatch(typeof(HD_HitRecoilController), "applyRecoil"), HarmonyPrefix]
+        private static bool HitKickPrefix() => Moves;
 
         // The stick would otherwise drag an invisible crosshair around, which can turn shots into reloads.
         [HarmonyPatch(typeof(HD_Player), "HandleAiming"), HarmonyPrefix]

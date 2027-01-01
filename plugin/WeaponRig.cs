@@ -28,13 +28,14 @@ namespace HotdVrPlus
             [WeaponType.StakeGun] = new Feel { File = "stakegun", Kick = .035f, Climb = 6f, Strength = .85f, Seconds = .12f },
         };
 
+        /// <summary>The first one is the one you start with.</summary>
         public static readonly Dictionary<WeaponType, string[]> Versions = new Dictionary<WeaponType, string[]>
         {
-            [WeaponType.Pistol] = new[] { "standard", "compact", "hunter" },
-            [WeaponType.AssaultRifle] = new[] { "standard", "cqb", "marksman" },
+            [WeaponType.Pistol] = new[] { "black", "standard", "compact", "hunter" },
+            [WeaponType.AssaultRifle] = new[] { "black", "standard", "cqb", "marksman" },
             [WeaponType.Crossbow] = new[] { "standard", "scout", "tactical" },
-            [WeaponType.GrenadeLauncher] = new[] { "standard", "sawnoff", "heavy" },
-            [WeaponType.StakeGun] = new[] { "standard", "silver", "industrial" },
+            [WeaponType.GrenadeLauncher] = new[] { "black", "standard", "sawnoff", "heavy" },
+            [WeaponType.StakeGun] = new[] { "black", "standard", "silver", "industrial" },
         };
 
         public static WeaponRig Instance;
@@ -45,13 +46,14 @@ namespace HotdVrPlus
         public bool TwoHandHeld { get; private set; }
         public ClipReload Clips { get; private set; }
         public ShotEffects Effects { get; private set; }
+        public OffHand Glove { get; private set; }
         public Ray AimRay { get; private set; }
         /// <summary>True while an eye is lined up behind the sights.</summary>
         public bool Sighted { get; private set; }
         /// <summary>What the sights are pointing at.</summary>
         public Vector3 SightPoint { get; private set; }
 
-        private const float GrabRadius = 0.16f;
+        public const float GrabRadius = 0.16f;
         private readonly Dictionary<WeaponType, WeaponModel> models = new Dictionary<WeaponType, WeaponModel>();
         private readonly Dictionary<WeaponType, string> loaded = new Dictionary<WeaponType, string>();
         private Transform recoil;
@@ -62,7 +64,7 @@ namespace HotdVrPlus
         private Quaternion settled = Quaternion.identity, previousSettled = Quaternion.identity;
         private bool hasPose;
         private int filterFrame = -1;
-        private float twoHandBlend, kick, climb, slide, reloadTime = 1f, drumAngle, drumTarget;
+        private float twoHandBlend, kick, climb, slide, slideShown, reloadTime = 1f, drumAngle, drumTarget;
         private bool wasReloading;
         private int lastAmmo;
         private float nextMaterialTry;
@@ -81,6 +83,8 @@ namespace HotdVrPlus
             recoil.SetParent(transform, false);
             foreach (var type in Feels.Keys) LoadVersion(type);
             Effects = new ShotEffects(Plugin.ModelDir, recoil);
+            try { Glove = new OffHand(this, Plugin.ModelDir); }
+            catch (Exception e) { Plugin.Log.LogWarning("No hand to show: " + e.Message); }
             CreateLaser();
             Application.onBeforeRender += PlaceForRender;
             Plugin.Log.LogInfo($"Ready with {models.Count} of {Feels.Count} new weapon models.");
@@ -110,14 +114,15 @@ namespace HotdVrPlus
         {
             Clips.Cancel();
             Effects.Destroy();
+            Glove?.Destroy();
             Application.onBeforeRender -= PlaceForRender;
             if (Instance == this) Instance = null;
         }
 
         // ---------------------------------------------------------------- per frame
 
-        /// <summary>The guns and the empty shells.</summary>
-        private IEnumerable<WeaponModel> AllModels => models.Values.Concat(Effects.Models);
+        /// <summary>The guns, the empty shells and the glove.</summary>
+        private IEnumerable<WeaponModel> AllModels => models.Values.Concat(Effects.Models).Concat(Glove != null ? Glove.Models : new WeaponModel[0]);
 
         private static HD_Player Player => HD_Player.Player1;
         public static HD_Weapon Current =>
@@ -174,7 +179,7 @@ namespace HotdVrPlus
             Shown = type;
             Effects.Hide();
             TwoHandHeld = false;
-            kick = climb = slide = 0;
+            kick = climb = slide = slideShown = 0;
             reloadTime = 1f;
             wasReloading = false;
         }
@@ -233,6 +238,7 @@ namespace HotdVrPlus
             Vector3 from = transform.TransformPoint(muzzle);
             Sighted = Plugin.SightAim.Value && Model != null && EyeBehindSights();
             AimRay = new Ray(from, Sighted ? SightedDirection(from, muzzle.z) : transform.forward);
+            Glove?.Place(Current, slideShown, newFrame);
         }
 
         private bool EyeBehindSights()
@@ -280,7 +286,8 @@ namespace HotdVrPlus
         public void HandleButtons(HD_Player player, Func<bool> autoReloadDue)
         {
             var weapon = Current;
-            if (Bindings.Down(VrAction.Pause)) { if (HD_GameManager.Pause()) { VrPad.IgnoreHeld(); StartCoroutine(OpenOptions()); } return; }
+            bool vr = Bindings.Down(VrAction.VrOptions);
+            if (vr || Bindings.Down(VrAction.Pause)) { if (HD_GameManager.Pause()) { VrPad.IgnoreHeld(); StartCoroutine(OpenOptions(vr)); } return; }
 
             bool offScreen = PointsOffScreen();
             bool shared = Bindings.Get(VrAction.Reload) == Bindings.Get(VrAction.Fire);
@@ -311,16 +318,23 @@ namespace HotdVrPlus
         }
 
         /// <summary>Straight to the options. Going back from there leads to the pause menu.</summary>
-        private static IEnumerator OpenOptions()
+        private static IEnumerator OpenOptions(bool vr)
         {
-            float until = Time.unscaledTime + 3;
+            float until = Time.unscaledTime + 4;
             while (Time.unscaledTime < until && MP_ApplicationManager.IsPaused)
             {
                 yield return null;
                 // The menu opens itself first; before that it ignores requests.
                 if (!MP_MenuNavigationManager.IsMainMenuOpened() || MP_MenuNavigationManager.GetOpenedMenu().State != MP_Menu.MenuState.Open) continue;
                 var options = MP_MenuNavigationManager.GetOpenedMenu().NavigationManager.GetComponentInChildren<HD_OptionsMenu>(true);
-                if (options != null) options.Open();
+                if (options == null) yield break;
+                options.Open();
+                // The options open on the tab used last. Asking again in the middle of a change starts that over, so give it time.
+                while (vr && Time.unscaledTime < until && MP_ApplicationManager.IsPaused && !VrMenu.Shown(options))
+                {
+                    bool asked = VrMenu.Show(options);
+                    for (float wait = Time.unscaledTime + (asked ? 0.6f : 0.05f); Time.unscaledTime < wait && !VrMenu.Shown(options);) yield return null;
+                }
                 yield break;
             }
         }
@@ -348,15 +362,23 @@ namespace HotdVrPlus
         private void UpdateOffHand(HD_Weapon weapon)
         {
             var off = HandInput.Hand(!HandInput.GunIsLeft);
-            bool holding = Bindings.Held(VrAction.Grab);
+            bool holding = Bindings.Grabbing;
             if (!InPlay || off == null || Model == null) { TwoHandHeld = false; Clips.Cancel(); return; }
             if (!holding) TwoHandHeld = false;
-            else if (Bindings.Down(VrAction.Grab) && !Clips.TryGrab(weapon, off) && Plugin.TwoHanded.Value && DistanceTo("foregrip", off.position) < GrabRadius)
+            else if (Bindings.GrabDown && !Clips.TryGrab(weapon, off))
             {
-                TwoHandHeld = true;
-                HandInput.Pulse(!HandInput.GunIsLeft, 0.25f, 0.03f);
+                if (Plugin.TwoHanded.Value && DistanceTo("foregrip", off.position) < GrabRadius)
+                {
+                    TwoHandHeld = true;
+                    HandInput.Pulse(!HandInput.GunIsLeft, 0.25f, 0.03f);
+                }
+                else if (Plugin.EitherHand.Value && !Clips.HoldingClip && HandInput.Read(!HandInput.GunIsLeft).Trigger > 0.55f)
+                {
+                    Plugin.LeftHanded.Value = !Plugin.LeftHanded.Value;
+                    return;
+                }
             }
-            Clips.Update(weapon, off, holding);
+            Clips.Update(weapon, off, holding, !TwoHandHeld);
         }
 
         private static bool NeedsReload(HD_Weapon w) => w != null && !w.IsReloading && w.Ammo < w.MagazineSize;
@@ -419,7 +441,8 @@ namespace HotdVrPlus
             Rotate(model, "trigger", Quaternion.Euler(Mathf.Clamp01(trigger) * 18f, 0, 0));
             // The slide and bolt stay locked back while the gun is empty.
             bool clips = Clips.Handles(weapon);
-            float back = Mathf.Max(slide, empty || Clips.Blocks(weapon) ? 1f : Clips.SlidePull);
+            slideShown = Mathf.MoveTowards(slideShown, empty ? 1f : Clips.SlideShown(weapon), dt / 0.05f);
+            float back = Mathf.Max(slide, slideShown);
             Shift(model, "slide", new Vector3(0, 0, -0.034f * back));
             Shift(model, "bolt", new Vector3(0, 0, -0.045f * back));
             Rotate(model, "hammer", Quaternion.Euler(-28f * back, 0, 0));
@@ -487,6 +510,7 @@ namespace HotdVrPlus
 
         private void UpdateLaser()
         {
+            if (VrRig.Instance != null && VrPanel.Instance != null) Patches.MoveCrosshair(Plugin.Laser.Value == LaserMode.Normal && InPlay && !Sighted, AimedAt());
             if (beam == null) return;
             var mode = Plugin.Laser.Value;
             var weapon = Current;
@@ -499,7 +523,7 @@ namespace HotdVrPlus
                 if (optic) PlaceDot(SightPoint, transform.forward, 0.009f);
                 return;
             }
-            bool on = mode != LaserMode.Off && InPlay;
+            bool on = (mode == LaserMode.Dot || mode == LaserMode.Beam) && InPlay;
             Vector3 end = AimRay.GetPoint(40f);
             bool landed = on && Physics.Raycast(AimRay, out var hit, weapon.Range, weapon.TargetLayer.Mask, QueryTriggerInteraction.Ignore)
                           && Use(hit.point, ref end);
@@ -507,6 +531,12 @@ namespace HotdVrPlus
             beam.enabled = on && mode == LaserMode.Beam;
             if (landed) PlaceDot(end, AimRay.direction, 0.010f);
             if (beam.enabled) { beam.SetPosition(0, AimRay.origin); beam.SetPosition(1, end); }
+        }
+
+        private Vector3 AimedAt()
+        {
+            var weapon = Current;
+            return weapon != null && Physics.Raycast(AimRay, out var hit, weapon.Range, weapon.TargetLayer.Mask, QueryTriggerInteraction.Ignore) ? hit.point : AimRay.GetPoint(40f);
         }
 
         private void PlaceDot(Vector3 at, Vector3 direction, float apparent)

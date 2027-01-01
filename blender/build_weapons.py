@@ -116,6 +116,11 @@ M = {
     "brass": make_material("brass", (0.62, 0.40, 0.13), 1.0, 0.28, (0.85, 0.65, 0.3), 0.5),
     "red": make_material("red", (0.38, 0.018, 0.012), 0.1, 0.42, STEEL, 0.9),
     "rubber": make_material("rubber", (0.012, 0.012, 0.012), 0.0, 0.85, scale=250, bump=0.08),
+    "pewter": make_material("pewter", (0.215, 0.20, 0.172), 0.65, 0.52, (0.55, 0.53, 0.49), 0.9, noise=0.13, scale=75, bump=0.05, color2=(0.125, 0.117, 0.10)),
+    "walnut": make_material("walnut", (0.125, 0.046, 0.021), 0.0, 0.58, (0.30, 0.14, 0.07), 0.8, scale=70,
+                            bump=0.09, stretch=(2, 2, .6), color2=(0.042, 0.016, 0.009)),
+    "slate": make_material("slate", (0.05, 0.053, 0.058), 0.75, 0.46, (0.38, 0.38, 0.39), 0.8, noise=0.08, scale=120, bump=0.03),
+    "stipple": make_material("stipple", (0.016, 0.0165, 0.018), 0.0, 0.8, scale=900, bump=0.5),
     "dark": make_material("dark", (0.004, 0.004, 0.004), 0.0, 0.95),
     "glow": make_material("glow", (0.1, 1.0, 0.35), 0.0, 0.4, emit=2.0),
 }
@@ -155,9 +160,17 @@ SKINS = {
                        "brass": ((0.36, 0.02, 0.014), 0.2, 0.42, STEEL, 0.9)},
     },
 }
+# The black guns. Dark grey and not very metallic: the levels are so dim that real black metal shows nothing but its outline.
+BLACK = {"slate": ((0.058, 0.060, 0.065), 0.4, 0.46, (0.42, 0.42, 0.43), 0.8, dict(noise=0.08, scale=120, bump=0.03)),
+         "gunmetal": ((0.044, 0.046, 0.051), 0.45, 0.40, (0.45, 0.45, 0.46), 0.85, dict(noise=0.08)),
+         "polymer": ((0.030, 0.031, 0.033), 0.0, 0.55, (0.11, 0.11, 0.11), 0.6, dict(scale=400, bump=0.05)),
+         "rubber": ((0.020, 0.020, 0.021), 0.0, 0.8, dict(scale=250, bump=0.08)),
+         "stipple": ((0.024, 0.0245, 0.026), 0.0, 0.75, dict(scale=900, bump=0.5))}
+for weapon in ("pistol", "assaultrifle", "grenadelauncher", "stakegun"):
+    SKINS[weapon]["black"] = BLACK
 M["limb"] = M["steel"]
 if VARIANT != "standard":
-    for key, spec in SKINS[WEAPON][VARIANT].items():
+    for key, spec in SKINS[WEAPON].get(VARIANT, {}).items():
         extra = spec[-1] if isinstance(spec[-1], dict) else {}
         M[key] = make_material(f"{key}_{VARIANT}", *(s for s in spec if not isinstance(s, dict)), **extra)
 
@@ -316,8 +329,89 @@ def reflex(y, z, part="body"):
 
 
 # ---------------------------------------------------------------- the five weapons
+def service_pistol():
+    """Chunky compact: pewter slab slide with a dark top and nose, brown grip that reaches up over the frame, black base."""
+    def P(*pts):   # measured on the picture this was made after, 0.23 mm to a unit
+        return [(y * .00023, z * .00023 + .003) for y, z in pts]
+
+    # frame
+    prof(P((-118, 242), (588, 242), (588, 140), (120, 140), (100, 180), (-118, 200)), .0255, "gunmetal", bevel=.0012)
+    prof(P((446, 250), (582, 250), (592, 238), (592, 150), (580, 136), (446, 136), (430, 152), (430, 215)), .0292, "gunmetal", bevel=.0022, segments=3)
+    prof(P((120, 145), (594, 145), (594, 122), (582, 112), (120, 112)), .0225, "polymer", bevel=.0012)
+    prof(P((120, 116), (424, 116), (408, 96), (120, 96)), .0190, "polymer", bevel=.0010)
+    for i in range(3):
+        box(*[v * .00023 for v in (462 + i * 38, 478 + i * 38)], .0278, .0305, .0235, "dark", bevel=0)
+    for s in (-1, 1):
+        prof(P((296, 234), (424, 234), (424, 212), (438, 152), (296, 152)), .0018, "pewter", x=s * .0135, bevel=.0005)
+
+    # grip: a brown core, and plates on it with the seams left open between them
+    prof(P((-128, 236), (285, 236), (285, 156), (150, 150), (140, 85), (118, -40), (82, -150), (66, -250), (-196, -250),
+           (-178, -120), (-118, 0), (-98, 70), (-100, 130), (-128, 176), (-168, 206), (-166, 222)),
+         .0270, "walnut", bevel=.0055, segments=4)
+    outline = ((-112, 230), (0, 230), (93, 134), (246, 230), (279, 230), (279, 162), (146, 156), (126, 75), (104, -45), (66, -160),
+               (56, -236), (46, -236), (36, -180), (-4, 20), (-88, -118), (-104, -128), (-158, -116), (-100, 5), (-82, 70), (-84, 134), (-110, 182))
+    for s in (-1, 1):
+        prof(P((-84, 226), (272, 226), (272, 166), (136, 160), (112, 70), (88, -50), (46, -232), (-70, -232), (-96, -130), (-140, -116), (-84, 5), (-68, 70), (-72, 140)),
+             .0006, "dark", x=s * .0135, bevel=0)
+        side = s * .0143
+        prof(P(*outline), .0022, "walnut", x=side, bevel=.0007)
+        prof(P((18, 230), (228, 230), (93, 146)), .0022, "walnut", x=side, bevel=.0007)
+        prof(P((-4, 4), (28, -180), (38, -236), (-72, -236), (-96, -130), (-82, -122)), .0022, "walnut", x=side, bevel=.0007)
+    prof(P((-190, -108), (-108, -128), (-82, -236), (40, -242), (76, -234), (84, -256), (62, -302), (-196, -302), (-224, -250)),
+         .0335, "polymer", bevel=.0026, segments=3)
+    for s in (-1, 1):
+        prof(P((-176, -140), (-122, -150), (-100, -248), (-190, -240)), .0012, "gunmetal", x=s * .0168, bevel=.0004)
+    screws(P((237, 184), (34, 74)), .0153, r=.0037, mat="gunmetal")
+    screws(P((16, -276), (-122, -226)), .0170, r=.0019, mat="gunmetal")
+
+    # slide
+    z = .0715
+    PIVOTS["slide"] = (0, 0, z)
+    slab = prof(P((-133, 243), (458, 243), (488, 258), (602, 258), (612, 268), (612, 326), (602, 338), (-122, 338), (-133, 326)),
+                .0300, "pewter", "slide", bevel=.0014, segments=2)
+    for i in range(6):                                                               # deep grooves to pull it back by
+        y = -62 + i * 33
+        for s in (-1, 1):
+            cut(slab, prof(P((y, 250), (y + 15, 250), (y + 15, 345), (y, 345)), .0026, "dark", x=s * .0150, bevel=0))
+            prof(P((y - 1, 250), (y + 16, 250), (y + 16, 337), (y - 1, 337)), .0004, "dark", "slide", s * .01385, 0)
+    cap = prof(P((-126, 334), (596, 334), (590, 372), (330, 376), (316, 366), (-112, 366), (-126, 352)), .0235, "gunmetal", "slide", bevel=.0030, segments=3)
+    cut(cap, box(.033, .068, .0790, .10, .020, "dark", x=.009, bevel=0))               # ejection port
+    box(.033, .068, .0785, .0796, .0135, "steel", "slide", x=.0045, bevel=.0003)
+    prof(P((-136, 250), (-130, 250), (-130, 330), (-136, 326)), .022, "gunmetal", "slide", bevel=.0006)   # back plate
+    for s in (-1, 1):
+        for y, zz in ((522, 322), (452, 322)):
+            lathe([(0, .0011), (s * .0004, .0011)], "dark", "slide", s * .0149, zz * .00023 + .003, 12, axis="X", y=y * .00023)
+    prof(P((462, 368), (524, 390), (576, 390), (594, 368)), .0150, "gunmetal", "slide", bevel=.0014)    # front sight stands on a ramp
+    sight(-.018, .1260, .0835, "slide")
+    barrel(.100, .1445, z, .0078, .0056, "gunmetal", depth=.04)
+    cyl(.020, .1400, z, .0076, "steel")
+    cyl(.060, .1362, .0578, .0030, "steel")
+
+    # trigger, thin square guard with a hooked corner
+    PIVOTS["trigger"] = (0, .053, .034)
+    prof([(.048, .037), (.058, .037), (.0565, .024), (.0585, .012), (.0555, .0085), (.0515, .010), (.0515, .023)], .0070, "gunmetal", "trigger", bevel=.0011)
+    guard = prof([(.026, .030), (.0285, .004), (.034, -.0022), (.0745, -.0022), (.0790, .0025), (.0765, .030)], .0105, "gunmetal", bevel=.0009)
+    cut(guard, prof([(.0285, .034), (.0320, .0065), (.0355, .0010), (.0730, .0010), (.0755, .0040), (.0733, .034)], .05, "dark", bevel=0))
+    for i in range(3):
+        box(.0655 + i * .0042, .0675 + i * .0042, -.0042, -.0012, .0090, "gunmetal", bevel=.0004)
+
+    # A hammer that hardly shows, level with the back of the slide.
+    PIVOTS["hammer"] = (0, -.028, .056)
+    prof([(-.0330, .0570), (-.0285, .0570), (-.0285, .0660), (-.0345, .0690), (-.0360, .0655)], .0065, "gunmetal", "hammer", bevel=.0009)
+
+    PIVOTS["mag"] = (0, -.017, -.066)
+    prof(P((-196, -298), (62, -298), (54, -322), (-184, -322)), .0320, "gunmetal", "mag", bevel=.0016)
+    prof([(-.014, .040), (.013, .040), (.0035, -.0665), (-.0335, -.0665)], .019, "steel", "mag", bevel=.001)
+    prof(P((60, 244), (150, 244), (142, 254), (70, 256)), .0030, "gunmetal", x=-.0150, bevel=.0007)        # slide catch
+    ANCHORS.update(rack=(0, -.008, .078), muzzle=(0, .1465, z), foregrip=(0, .010, -.045), mag=(0, -.017, -.076), eject=(.014, .050, .088))
+
+
 def pistol():
     """Heavy long-slide service pistol, slab sides, ported barrel, red trim."""
+    if VARIANT == "black":
+        return black_pistol()
+    if VARIANT == "standard":
+        return service_pistol()
     d = {"compact": -.040, "hunter": .035}.get(VARIANT, 0)                           # length of the front end
     grip("wood", inserts="wood", w=.029)
     z = .076
@@ -366,6 +460,8 @@ def pistol():
 
 def rifle():
     """Compact bullnose assault rifle: olive furniture, vented handguard, curved magazine."""
+    if VARIANT == "black":
+        return black_rifle()
     d = {"cqb": -.090, "marksman": .110}.get(VARIANT, 0)                             # length of the front end
     f = {"cqb": -.045, "marksman": .060}.get(VARIANT, 0)                             # foregrip position
     grip("polymer")
@@ -543,6 +639,8 @@ def crossbow():
 
 def launcher():
     """Six-shot drum grenade launcher with a stubby rifled tube and hazard markings."""
+    if VARIANT == "black":
+        return black_launcher()
     d = {"sawnoff": -.075, "heavy": .070}.get(VARIANT, 0)                            # tube length
     hold = "wood" if VARIANT == "heavy" else "polymer"
     grip(hold, inserts="wood" if VARIANT == "heavy" else "rubber")
@@ -606,6 +704,8 @@ def launcher():
 
 def stakegun():
     """Pneumatic stake driver: walnut body, twin brass air tanks, pressure gauge, exposed stake."""
+    if VARIANT == "black":
+        return black_stakegun()
     grip("wood", inserts="wood", w=.031)
     z = .094
     prof([(-.090, .046), (.090, .042), (.104, .056), (.112, .074), (.112, .108), (.096, .118), (-.078, .118), (-.098, .100)],
@@ -669,6 +769,334 @@ def stakegun():
     ANCHORS.update(muzzle=(0, .415, z), foregrip=(0, .210, .012 if VARIANT == "industrial" else .024), mag=(0, .220, .110), eject=(0, .2, .11))
 
 
+# The black ones were measured on the pictures they were made after: a scale, and where the middle of the grip is.
+def measured(scale, x0, z0, way):
+    def P(*pts):
+        return [((x - x0) * scale * way, (z0 - z) * scale) for x, z in pts]
+    return P, lambda x: (x - x0) * scale * way, lambda z: (z0 - z) * scale
+
+
+def black_pistol():
+    """Full-size black service pistol: plain square slide, plastic frame with finger grooves and a stippled grip."""
+    P, Y, Z = measured(.00016, 1041, 540, -1)
+    z = Z(112)
+    # frame, stepped in where a lamp would slide on
+    prof(P((408, 186), (1255, 186), (1255, 250), (850, 306), (800, 306), (480, 290), (408, 286)), .0250, "polymer", bevel=.0016)
+    prof(P((48, 186), (420, 186), (420, 234), (48, 234)), .0215, "polymer", bevel=.0006)
+    prof(P((46, 240), (380, 240), (380, 285), (205, 283), (66, 278), (46, 262)), .0245, "polymer", bevel=.0012)
+    box(Y(400), Y(60), Z(244), Z(230), .0205, "dark", bevel=0)
+    box(Y(203), Y(187), Z(288), Z(262), .0250, "dark", bevel=0)
+    for s in (-1, 1):
+        prof(P((556, 197), (632, 197), (655, 276), (577, 276)), .0012, "polymer", x=s * .0127, bevel=.0004)
+        prof(P((592, 208), (604, 208), (618, 262), (606, 262)), .0006, "dark", x=s * .0133, bevel=0)
+        for x, zz, rr in ((728, 210, .0017), (716, 257, .0022)):
+            lathe([(0, rr + .0004), (s * .0003, rr + .0004)], "dark", x=s * .0125, y=Y(x), z=Z(zz), n=20, axis="X")
+            lathe([(0, rr), (s * .0006, rr)], "gunmetal", x=s * .0125, y=Y(x), z=Z(zz), n=20, axis="X")
+    prof(P((870, 189), (935, 189), (940, 200), (935, 231), (872, 231)), .0026, "gunmetal", x=-.0137, bevel=.0007)   # slide catch
+    for i in range(4):
+        box(Y(930), Y(876), Z(200 + i * 8), Z(197 + i * 8), .0006, "dark", x=-.0151, bevel=0)
+    box(Y(958), Y(846), Z(244), Z(238), .0006, "dark", x=-.0127, bevel=0)
+
+    # grip
+    prof(P((820, 212), (1245, 212), (1182, 325), (1215, 460), (1330, 700), (1378, 815), (1335, 882), (1035, 882), (985, 780), (900, 560), (815, 420)),
+         .0295, "polymer", bevel=.0058, segments=4)
+    prof(P((1090, 188), (1266, 188), (1284, 222), (1262, 250), (1205, 280), (1172, 335), (1090, 335)), .0215, "polymer", bevel=.0030, segments=3)
+    for a in (((965, 555), (905, 558), (882, 592), (906, 608), (985, 628)), ((1012, 668), (950, 671), (926, 705), (950, 720), (1032, 742)),
+              ((900, 470), (838, 452), (850, 476), (880, 510), (925, 530))):
+        prof(P(*a), .0205, "polymer", bevel=.0016, segments=3)
+    for a, b, n in (((872, 512), (900, 556), 4), ((921, 624), (948, 668), 4), ((970, 742), (992, 790), 4)):        # ribs at the front and back
+        for i in range(n):
+            x, zz = a[0] + (b[0] - a[0]) * i / (n - 1), a[1] + (b[1] - a[1]) * i / (n - 1)
+            prof(P((x, zz - 4), (x + 50, zz - 10), (x + 50, zz - 2), (x, zz + 4)), .0150, "polymer", bevel=.0003)
+    for i in range(17):
+        zz = 508 + i * 17
+        x = 1236 + (zz - 508) * .47
+        prof(P((x + 8, zz - 4), (x + 8, zz + 4), (x - 50, zz + 12), (x - 50, zz + 4)), .0150, "polymer", bevel=.0003)
+    for s in (-1, 1):
+        prof(P((925, 424), (1112, 408), (1136, 480), (1282, 745), (1288, 790), (1072, 792), (1046, 740), (1000, 610)), .0009, "stipple", x=s * .01475, bevel=.0003)
+        prof(P((1135, 678), (1212, 678), (1218, 740), (1140, 740)), .0008, "polymer", x=s * .0153, bevel=.0003)
+        prof(P((925, 384), (1085, 378), (1098, 396), (915, 404)), .0008, "polymer", x=s * .0148, bevel=.0003)
+
+    # slide
+    PIVOTS["slide"] = (0, 0, z)
+    slab = prof(P((42, 182), (42, 48), (1256, 46), (1256, 182)), .0255, "slate", "slide", bevel=.0021, segments=3)
+    cut(slab, box(Y(760), Y(572), Z(104), Z(20), .0190, "dark", x=.0085, bevel=0))                                # ejection port
+    box(Y(758), Y(574), Z(110), Z(47), .0150, "gunmetal", "slide", x=.0044, bevel=.0005)
+    for i in range(7):
+        x = 980 + i * 32
+        for s in (-1, 1):
+            cut(slab, box(Y(x + 13), Y(x), Z(176), Z(58), .0024, "dark", x=s * .0128, bevel=0))
+            box(Y(x + 14), Y(x - 1), Z(177), Z(57), .0003, "dark", "slide", x=s * .01165, bevel=0)
+    box(Y(1262), Y(1254), Z(178), Z(56), .0190, "polymer", "slide", bevel=.0006)
+    prof(P((520, 184), (560, 174), (640, 172), (646, 184)), .0258, "dark", "slide", bevel=0)
+    sight(Y(1186), Y(88), Z(47), "slide")
+    barrel(Y(300), Y(20), z, .0069, .0046, "gunmetal", depth=.04)
+    cyl(Y(900), Y(60), z, .0067, "steel")
+    cyl(Y(700), Y(32), Z(205), .0029, "gunmetal")
+
+    # trigger and guard
+    PIVOTS["trigger"] = (0, Y(745), Z(306))
+    prof(P((703, 296), (785, 296), (768, 338), (740, 395), (694, 440), (668, 446), (650, 420), (690, 396), (708, 350)), .0076, "polymer", "trigger", bevel=.0011)
+    prof(P((700, 340), (712, 345), (694, 398), (656, 428), (648, 416), (684, 392)), .0026, "gunmetal", "trigger", bevel=.0003)
+    guard = prof(P((470, 282), (497, 318), (492, 400), (482, 474), (740, 487), (795, 470), (850, 430), (870, 282)), .0120, "polymer", bevel=.0014)
+    cut(guard, prof(P((560, 302), (535, 332), (533, 424), (558, 454), (735, 457), (786, 434), (810, 394), (800, 342), (745, 312)), .05, "dark", bevel=0))
+    for i in range(9):
+        box(Y(505), Y(489), Z(349 + i * 12), Z(344 + i * 12), .0090, "polymer", bevel=.0003)
+
+    PIVOTS["mag"] = (0, Y(1160), Z(884))
+    prof(P((1030, 886), (1278, 886), (1297, 924), (1280, 937), (1046, 937), (1030, 916)), .0285, "polymer", "mag", bevel=.0016)
+    prof(P((862, 250), (1105, 250), (1290, 888), (1050, 888)), .0200, "gunmetal", "mag", bevel=.001)
+    ANCHORS.update(rack=(0, Y(1085), .0765), muzzle=(0, Y(20) + .0012, z), foregrip=(0, .010, -.045), mag=(0, Y(1165), Z(925)), eject=(.014, Y(665), .0775))
+
+
+def black_rifle():
+    """Long black battle rifle: carry handle you look through, riveted box receiver, slotted handguard, fixed stock."""
+    P, Y, Z = measured(.00045, 1345, 367, -1)
+    z = Z(162)
+    upper = prof(P((938, 97), (1404, 97), (1424, 122), (1424, 187), (938, 187)), .0400, "slate", bevel=.0022, segments=3)
+    cut(upper, box(.022, .082, .093, .110, .012, "dark", x=.020, bevel=0))
+    box(.024, .080, .094, .109, .006, "steel", "bolt", x=.0150, bevel=.001)
+    lathe([(0, .004), (.017, .0045), (.019, .003)], "gunmetal", "bolt", .018, .1015, 18, axis="X", y=.074)
+    PIVOTS["bolt"] = (0, .05, .1015)
+    prof(P((950, 183), (1432, 183), (1432, 272), (1000, 272), (964, 236)), .0370, "slate", bevel=.0020, segments=3)
+    box(Y(1424), Y(942), Z(190), Z(185), .0404, "dark", bevel=0)
+    for s in (-1, 1):
+        for x0, x1, zz in ((1012, 1125, 192), (1012, 1075, 238)):
+            box(Y(x1), Y(x0), Z(zz + 3), Z(zz - 3), .0006, "dark", x=s * .0186, bevel=0)
+        for x, zz in ((960, 160), (960, 132), (960, 108), (1025, 160), (1160, 162), (1260, 162), (1382, 162)):
+            lathe([(0, .0024), (s * .0008, .0021), (s * .0011, .0010)], "gunmetal", x=s * .0200, y=Y(x), z=Z(zz), n=16, axis="X")
+        for x, zz in ((985, 204), (1385, 204), (1385, 232), (1410, 246), (1210, 244)):
+            lathe([(0, .0030), (s * .0008, .0027), (s * .0011, .0012)], "gunmetal", x=s * .0185, y=Y(x), z=Z(zz), n=16, axis="X")
+        prof(P((1080, 206), (1166, 206), (1166, 236), (1092, 236)), .0024, "gunmetal", x=s * .0194, bevel=.0006)
+        lathe([(0, .0100), (s * .0022, .0100), (s * .0030, .0090)], "gunmetal", x=s * .0184, y=Y(1282), z=Z(222), n=32, axis="X")     # selector
+        prof(P((1272, 216), (1318, 222), (1318, 232), (1276, 230)), .0022, "steel", x=s * .0216, bevel=.0005)
+
+    # Carry handle. Both legs have a window, so the sights can be used through it.
+    for s in (-1, 1):
+        side = prof(P((916, 25), (1330, 25), (1348, 72), (1392, 102), (936, 102)), .0042, "slate", x=s * .0094, bevel=.0012)
+        cut(side, prof(P((990, 50), (1236, 50), (1262, 76), (1262, 96), (966, 96), (970, 66)), .06, "dark", bevel=0))
+    prof(P((918, 25), (1328, 25), (1337, 50), (925, 50)), .0220, "slate", bevel=.0014)
+    sight(Y(1392), Y(300), Z(98) + .0008, "body")
+    for s in (-1, 1):                                                                # wings either side of the front sight
+        prof(P((288, 108), (316, 108), (313, 68), (294, 68)), .0024, "gunmetal", x=s * .0080, bevel=.0007)
+    prof(P((280, 92), (330, 92), (332, 198), (306, 198), (282, 160)), .0190, "gunmetal", bevel=.0014)
+
+    # barrel, gas tube, handguard
+    cyl(Y(945), Y(226), Z(118), .0072, "gunmetal")
+    for x in (228, 345):
+        cyl(Y(x + 28), Y(x), Z(118), .0084, "gunmetal")
+    cyl(Y(945), Y(90), z, .0074, "gunmetal")
+    for x0, x1, rr in ((252, 216, .0098), (400, 330, .0100)):
+        cyl(Y(x0), Y(x1), z, rr, "gunmetal")
+    lathe([(0, .0085), (.003, .0104), (.008, .0104), (.009, .0092), (.026, .0092), (.027, .0104), (.033, .0104)], "gunmetal", y=Y(96), z=z)
+    barrel(Y(96) + .030, Y(96) + .0345, z, .0100, .0054, "gunmetal", depth=.0035)
+    for s in (-1, 1):
+        box(Y(82), Y(42), z - .0018, z + .0018, .002, "dark", x=s * .0088, bevel=0)
+    hg = prof(P((560, 101), (942, 101), (942, 181), (560, 181)), .0450, "polymer", bevel=.0070, segments=4)
+    for x in (625, 688, 750, 813):
+        cut(hg, box(Y(x + 36), Y(x), Z(130), Z(122), .10, "dark", bevel=0))
+        box(Y(x + 40), Y(x - 4), Z(134), Z(118), .0300, "dark", bevel=0)
+    for s in (-1, 1):
+        box(Y(935), Y(600), Z(170), Z(164), .0020, "polymer", x=s * .0222, bevel=.0005)
+    box(Y(590), Y(570), Z(104), Z(93), .0180, "gunmetal", bevel=.0010)
+    low = prof(P((384, 186), (942, 184), (942, 226), (610, 226), (556, 236), (446, 234), (392, 216)), .0380, "polymer", bevel=.0055, segments=4)
+    for x in (668, 728, 790):
+        cut(low, box(Y(x + 28), Y(x), Z(222), Z(212), .10, "dark", bevel=0))
+    box(Y(700 + 130), Y(664), Z(224), Z(210), .0270, "dark", bevel=0)
+    prof(P((340, 176), (392, 176), (392, 212), (366, 244), (346, 242), (340, 206)), .0110, "gunmetal", bevel=.0012)   # folded bipod foot
+
+    # fixed stock
+    prof(P((1422, 140), (1466, 138), (1512, 160), (1962, 160), (1968, 370), (1912, 374), (1502, 254), (1424, 250)), .0350, "polymer", bevel=.0062, segments=4)
+    prof(P((1905, 152), (1962, 152), (1974, 372), (1916, 378)), .0365, "polymer", bevel=.0040, segments=3)
+    prof(P((1950, 154), (1966, 154), (1978, 372), (1962, 377)), .0355, "rubber", bevel=.0030)
+    for s in (-1, 1):
+        box(Y(1891), Y(1882), Z(296), Z(214), .0010, "dark", x=s * .0182, bevel=0)
+
+    # grip and trigger
+    prof(P((1262, 262), (1382, 262), (1374, 304), (1462, 410), (1370, 448), (1300, 326), (1260, 306)), .0300, "polymer", bevel=.0060, segments=4)
+    for i in range(10):
+        x, zz = 1342 + i * 8.6, 318 + i * 11
+        for s in (-1, 1):
+            prof(P((x - 30, zz + 9), (x + 34, zz - 12), (x + 36, zz - 8), (x - 28, zz + 13)), .0012, "rubber", x=s * .0151, bevel=.0003)
+    trigger(mat="gunmetal", guard="gunmetal", reach=.058)
+
+    # magazine: steel, pressed ribs, leaning forwards
+    PIVOTS["mag"] = (0, Y(1077), Z(300))
+    front = P((1016, 240), (1015, 300), (1010, 360), (998, 420), (976, 480))
+    rear = P((1142, 240), (1140, 300), (1134, 370), (1118, 440), (1094, 510))
+    prof(front + rear[::-1], .0225, "slate", "mag", bevel=.0016)
+    for k in (.12, .36, .60, .84):
+        line = [(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k) for a, b in zip(front, rear)]
+        prof([(y + .0020, zz) for y, zz in line] + [(y - .0020, zz) for y, zz in line][::-1], .0245, "gunmetal", "mag", bevel=.0006)
+    prof(P((970, 476), (1098, 508), (1092, 522), (966, 490)), .0255, "gunmetal", "mag", bevel=.0010)
+    ANCHORS.update(rack=(.031, .074, .1015), muzzle=(0, Y(96) + .036, z), foregrip=(0, .275, .058), mag=(0, Y(1050), Z(480)), eject=(.024, .052, .1015))
+
+
+def black_launcher():
+    """Black six-shot revolver launcher: big open drum, tube sight on a riser, railed barrel, upright front grip."""
+    P, Y, Z = measured(.00039, 590, 661, 1)
+    zc = Z(545)
+    orbit = .0425
+    bz = zc + orbit
+    prof(P((516, 492), (800, 376), (826, 376), (826, 546), (575, 548), (540, 546)), .0360, "slate", bevel=.0028, segments=3)
+    lathe([(0, .0600), (.002, .0630), (.009, .0630), (.011, .0610)], "slate", y=Y(806), z=zc, n=72)                 # plate behind the drum
+    PIVOTS["drum"] = (0, Y(1000), zc)
+    drum = lathe([(0, .0600), (.003, .0625), (.120, .0625), (.126, .0600)], "slate", "drum", y=Y(838), z=zc, n=72)
+    for k in range(6):
+        a = math.radians(60 * k + 90)
+        cx, cz = orbit * math.cos(a), zc + orbit * math.sin(a)
+        cut(drum, cyl(Y(838) + .100, Y(838) + .15, cz, .0182, "dark", x=cx, n=32))
+        a2 = a + math.radians(30)
+        cut(drum, cyl(Y(838) + .010, Y(838) + .15, zc + .0695 * math.sin(a2), .0150, "dark", x=.0695 * math.cos(a2), n=32))
+        cyl(Y(838) + .098, Y(838) + .112, cz, .0176, "brass", "drum", cx, 28)
+        lathe([(.111, .0165), (.117, .0150), (.122, .0080), (.123, .001)], "red", "drum", cx, cz, 28, y=Y(838))
+        cyl(Y(838) - .0015, Y(838) + .002, cz, .0170, "brass", "drum", cx, 28)
+    ring = lathe([(0, .0655), (.002, .0675), (.016, .0675), (.030, .0640), (.036, .0560)], "gunmetal", y=Y(1160), z=zc, n=72)
+    cut(ring, cyl(Y(1160) - .01, Y(1160) + .012, zc, .0640, "dark", n=72))
+    for k in range(12):
+        a = math.radians(30 * k + 15)
+        lathe([(-.0015, .0016), (.0015, .0016)], "steel", x=.0670 * math.cos(a), y=Y(1180), z=zc + .0670 * math.sin(a), n=10)
+    prof(P((808, 690), (835, 690), (1000, 712), (1265, 700), (1265, 748), (1090, 752), (980, 738), (815, 730)), .0300, "gunmetal", bevel=.0022)
+
+    # top tube that joins the back to the front
+    cyl(Y(716), Y(1200), Z(313), .0128, "slate")
+    lathe([(0, .0125), (.002, .0148), (.011, .0148), (.012, .0135)], "gunmetal", y=Y(712), z=Z(313))
+    lathe([(0, .0130), (.001, .0134), (.003, .0134), (.004, .0130)], "steel", y=Y(890), z=Z(313))
+    prof(P((1186, 264), (1276, 264), (1292, 284), (1292, 440), (1214, 440), (1200, 372), (1186, 350)), .0340, "gunmetal", bevel=.0026, segments=3)
+    prof(P((690, 346), (826, 330), (826, 400), (760, 404), (690, 392)), .0300, "gunmetal", bevel=.0024)
+    for s in (-1, 1):
+        lathe([(0, .0045), (s * .002, .0045), (s * .003, .0035)], "steel", x=s * .0168, y=Y(1222), z=Z(330), n=20, axis="X")
+
+    # tube sight on its riser, hollow so you can look through
+    oz = Z(152)
+    prof(P((910, 262), (1148, 262), (1148, 296), (910, 296)), .0300, "gunmetal", bevel=.0014)
+    prof(P((950, 196), (1146, 196), (1146, 266), (932, 266)), .0270, "slate", bevel=.0018)
+    body = prof([(Y(890), oz - .0205), (Y(1212), oz - .0205), (Y(1212), oz + .0205), (Y(890), oz + .0205)], .0440, "slate", bevel=.0045, segments=3)
+    mod = body.modifiers.new("b", "BEVEL")                                           # rounded first: with the hole in it that goes wrong
+    mod.width, mod.segments, mod.limit_method = body["bevel"], body["segments"], "ANGLE"
+    apply_modifiers(body)
+    body["bevel"] = 0
+    cut(body, cyl(Y(860), Y(1240), oz, .0160, "dark"))
+    eye = lathe([(0, .0165), (.002, .0180), (.016, .0180)], "rubber", y=Y(852), z=oz)
+    cut(eye, cyl(Y(830), Y(910), oz, .0140, "dark"))
+    rail(Y(890), Y(1205), oz + .0190, "gunmetal")
+    for s in (-1, 1):
+        for i in range(11):
+            y = Y(905) + i * .0112
+            box(y, y + .0060, oz - .0090, oz + .0090, .0050, "gunmetal", x=s * .0238, bevel=.0008)
+        box(Y(1060), Y(1200), Z(236), Z(204), .0040, "gunmetal", x=s * .0150, bevel=.0010)
+    lathe([(0, .0065), (.008, .0065), (.009, .0055)], "gunmetal", x=-.0235, y=Y(915), z=Z(222), n=20, axis="X")
+    ANCHORS["sight"] = ANCHORS["optic"] = (0, Y(900), oz)
+
+    # barrel with rails all round
+    cyl(Y(1240), Y(1345), bz, .0205, "gunmetal")
+    shroud = box(Y(1332), Y(1700), bz - .0240, bz + .0240, .0480, "slate", bevel=.0085, segments=3)
+    for i in range(4):
+        y = Y(1392 + i * 76)
+        for k in (0, 1):
+            cut(shroud, prof([(y + k * .0095, bz + .0060), (y + .0055 + k * .0095, bz + .0060), (y + .0055 + k * .0095, bz + .0180), (y + k * .0095, bz + .0180)],
+                             .10, "dark", bevel=0))
+        box(y - .002, y + .017, bz + .0050, bz + .0190, .0380, "dark", bevel=0)
+    rail(Y(1332), Y(1680), bz + .0228)
+    for s in (-1, 1):
+        for i in range(13):
+            y = Y(1380) + i * .0100
+            box(y, y + .0055, bz - .0105, bz + .0035, .0050, "gunmetal", x=s * .0255, bevel=.0008)
+    for i in range(12):
+        y = Y(1400) + i * .0100
+        box(y, y + .0055, bz - .0310, bz - .0225, .0210, "gunmetal", bevel=.0008)
+    barrel(Y(1690), Y(1768), bz, .0235, .0178, "gunmetal", depth=.03)
+
+    # front grip
+    gy = Y(1525)
+    box(gy - .030, gy + .030, bz - .0410, bz - .0290, .0300, "polymer", bevel=.0024, segments=3)
+    top, rings = bz - .039, [(0, .0165), (.004, .0178)]
+    for i in range(8):
+        rings += [(.010 + i * .0118, .0178), (.0125 + i * .0118, .0160), (.0160 + i * .0118, .0160), (.0185 + i * .0118, .0178)]
+    rings += [(.110, .0178), (.114, .0155)]
+    lathe([(top - .114 + d, rr) for d, rr in rings], "polymer", y=gy, n=32, axis="Z")
+
+    # adjustable stock, sloping down to the back
+    prof(P((535, 352), (702, 334), (706, 394), (535, 424)), .0260, "gunmetal", bevel=.0040, segments=3)
+    lathe([(-.016, .0060), (.016, .0060)], "steel", y=Y(664), z=Z(378), n=20, axis="X")
+    prof(P((70, 402), (534, 348), (556, 408), (520, 492), (112, 540), (50, 446)), .0380, "polymer", bevel=.0070, segments=4)
+    prof(P((96, 520), (440, 492), (430, 548), (300, 556), (326, 628), (318, 660), (205, 728), (150, 700)), .0260, "polymer", bevel=.0036, segments=3)
+    prof(P((24, 428), (66, 396), (112, 520), (222, 712), (200, 734), (150, 722), (104, 668)), .0390, "rubber", bevel=.0040, segments=3)
+    for s in (-1, 1):
+        for i in range(12):                                                          # the scalloped edge along the side
+            x = 92 + i * 36
+            zz = 470 - (x - 92) * .135
+            prof(P((x, zz), (x + 22, zz - 3), (x + 30, zz - 14), (x + 34, zz - 14), (x + 25, zz + 3), (x + 1, zz + 6)), .0008, "dark", x=s * .0191, bevel=0)
+        lathe([(0, .0060), (s * .0018, .0060), (s * .0018, .0038)], "steel", x=s * .0130, y=Y(196), z=Z(583), n=28, axis="X")
+        for i in range(4):
+            lathe([(0, .0028), (s * .0004, .0028)], "dark", x=s * .0131, y=Y(165 + i * 41), z=Z(541 - i * 4), n=16, axis="X")
+
+    # grip and trigger
+    prof(P((574, 540), (676, 540), (674, 604), (652, 656), (606, 776), (468, 748), (556, 594)), .0310, "polymer", bevel=.0064, segments=4)
+    for s in (-1, 1):
+        prof(P((592, 604), (652, 604), (632, 658), (594, 754), (500, 734), (560, 640)), .0010, "stipple", x=s * .0155, bevel=.0003)
+    trigger(y=Y(740), z=.0365, mat="steel", guard="gunmetal", reach=.041)
+    screws([(Y(650), Z(470)), (Y(770), Z(420)), (Y(780), Z(520))], .0180, .0030, mat="gunmetal")
+    ANCHORS.update(muzzle=(0, Y(1768) + .002, bz), foregrip=(0, gy, .020), mag=(0, Y(1000), Z(640)), eject=(.055, Y(900), zc))
+
+
+def black_stakegun():
+    """Long flat stake driver in black steel: thumbhole stock with a shoulder hook, a row of holes that show the stake."""
+    P, Y, Z = measured(.00032, 840, 440, 1)
+    z = Z(221)
+    beam = prof(P((880, 194), (2130, 188), (2188, 204), (2188, 240), (2050, 262), (2020, 270), (1140, 270), (930, 262)), .0340, "slate", bevel=.0018)
+    cut(beam, cyl(Y(1360), Y(2260), z, .0075, "dark", n=32))
+    for i in range(9):
+        cut(beam, lathe([(-.03, .0034), (.03, .0034)], "dark", y=Y(1410 + i * 70), z=z, n=20, axis="X"))
+    for s in (-1, 1):
+        box(Y(1060), Y(2030), Z(266), Z(261), .0008, "dark", x=s * .0170, bevel=0)
+        prof(P((902, 198), (1010, 198), (1030, 240), (940, 240)), .0016, "gunmetal", x=s * .0172, bevel=.0005)
+    lathe([(0, .0104), (.003, .0104), (.004, .0094)], "gunmetal", y=Y(2186), z=z, n=32)
+    cut(PARTS["body"][-1], cyl(Y(2100), Y(2260), z, .0075, "dark", n=32))
+
+    # the stake
+    PIVOTS["round"] = (0, Y(1700), z)
+    lathe([(0, .0055), (.002, .0066), (.250, .0066), (.252, .0060)], "palewood", "round", y=Y(1385), z=z, n=14)
+    lathe([(0, .0066), (.004, .0071), (.014, .0071), (.050, .0003)], "steel", "round", y=Y(2143), z=z, n=14)
+
+    # sighting rail held off the beam, with hooks at the front
+    box(Y(1066), Y(2012), Z(176), Z(168), .0120, "gunmetal", bevel=.0006)
+    for x in (1066, 1380, 1690, 1988):
+        box(Y(x), Y(x + 20), Z(194), Z(174), .0100, "gunmetal", bevel=.0005)
+    for x in (2034, 2092):
+        prof(P((x, 192), (x + 8, 168), (x + 46, 168), (x + 46, 176), (x + 15, 176), (x + 12, 192)), .0120, "gunmetal", bevel=.0005)
+    box(Y(905), Y(960), Z(200), Z(169), .0200, "gunmetal", bevel=.0010)
+    sight(Y(932), Y(1935), Z(169.5))
+
+    # fore-end, and the housing in front of the trigger
+    prof(P((1300, 268), (2036, 268), (2000, 302), (1720, 336), (1440, 372), (1392, 364), (1312, 312)), .0400, "polymer", bevel=.0042, segments=3)
+    prof(P((1306, 276), (2022, 276), (2010, 288), (1312, 292)), .0420, "slate", bevel=.0008)
+    prof(P((972, 246), (1140, 246), (1164, 284), (1300, 284), (1300, 322), (1198, 330), (1142, 412), (1040, 412), (1040, 286), (976, 272)), .0300, "slate", bevel=.0018)
+    prof(P((1052, 286), (1136, 286), (1136, 372), (1052, 372)), .0330, "gunmetal", bevel=.0014)
+    for s in (-1, 1):
+        prof(P((1000, 254), (1086, 254), (1092, 274), (1006, 268)), .0012, "gunmetal", x=s * .0153, bevel=.0004)
+    prof(P((905, 352), (975, 376), (1046, 376), (1046, 406), (970, 406), (895, 392)), .0120, "slate", bevel=.0012)
+
+    # stock and grip in one piece
+    prof(P((292, 236), (366, 195), (884, 195), (936, 264), (604, 264), (338, 398), (292, 386)), .0300, "polymer", bevel=.0040, segments=3)
+    prof(P((690, 240), (900, 236), (956, 300), (936, 372), (884, 456), (852, 520), (880, 584), (752, 564), (746, 508), (806, 396), (806, 332)), .0310, "polymer", bevel=.0060, segments=4)
+    for s in (-1, 1):
+        prof(P((400, 212), (560, 262), (560, 270), (392, 356), (322, 372), (322, 244)), .0010, "slate", x=s * .0150, bevel=.0003)
+        prof(P((836, 400), (884, 400), (846, 470), (826, 540), (772, 540), (776, 506)), .0010, "stipple", x=s * .0155, bevel=.0003)
+    # hinge and shoulder hook
+    prof(P((238, 198), (262, 182), (300, 188), (316, 236), (292, 268), (292, 390), (260, 390), (260, 268), (238, 232)), .0340, "slate", bevel=.0016)
+    prof(P((254, 386), (340, 386), (364, 420), (342, 458), (300, 470), (262, 442)), .0360, "slate", bevel=.0024)
+    for s in (-1, 1):
+        for x, zz, rr in ((270, 212, .0042), (308, 426, .0040), (150, 236, .0046)):
+            lathe([(0, rr), (s * .0012, rr), (s * .0016, rr * .8)], "gunmetal", x=s * .0172, y=Y(x), z=Z(zz), n=24, axis="X")
+        for zz in (244, 428):
+            cyl(Y(130), Y(280), Z(zz), .0034, "steel", x=s * .0095, n=18)
+    prof(P((94, 238), (150, 180), (226, 232), (222, 252), (156, 296), (156, 508), (192, 540), (180, 556), (106, 516), (110, 296), (94, 270)), .0340, "rubber", bevel=.0026, segments=3)
+
+    trigger(y=Y(980), z=Z(318), mat="steel", guard="slate", reach=.030)
+    ANCHORS.update(muzzle=(0, Y(2200), z), foregrip=(0, Y(1500), .034), mag=(0, Y(1094), Z(370)), eject=(0, Y(1700), Z(190)))
+
+
 BUILD = {"pistol": pistol, "assaultrifle": rifle, "crossbow": crossbow, "grenadelauncher": launcher, "stakegun": stakegun}
 BUILD[WEAPON]()
 
@@ -718,6 +1146,9 @@ for back in (.12, .25, .40):
 
 # ---------------------------------------------------------------- preview
 def gpu():
+    if "--cpu" in argv:   # when something else fills the graphics card
+        scene.render.engine = "CYCLES"
+        return "CPU"
     scene.render.engine = "CYCLES"
     prefs = bpy.context.preferences.addons["cycles"].preferences
     for kind in ("OPTIX", "CUDA"):
@@ -751,7 +1182,7 @@ def preview(path):
         lo_.rotation_euler = (mid - lo_.location).to_track_quat("-Z", "Y").to_euler()
     cam = bpy.data.cameras.new("c"); cam.lens = 70
     co = bpy.data.objects.new("c", cam); scene.collection.objects.link(co)
-    co.location = mid + Vector((-1.75, .85, .62)).normalized() * size * 2.5
+    co.location = mid + Vector((1.75, .25, .25) if "--side" in argv else (-1.75, .85, .62)).normalized() * size * 2.5
     co.rotation_euler = (mid - co.location).to_track_quat("-Z", "Y").to_euler()
     scene.camera = co
     scene.render.resolution_x, scene.render.resolution_y = 1280, 720

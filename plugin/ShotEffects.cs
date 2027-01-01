@@ -141,7 +141,7 @@ namespace HotdVrPlus
 
         public void Fire(WeaponType type, WeaponModel model)
         {
-            if (flashes.TryGetValue(type, out var f))
+            if (Plugin.MuzzleFlash.Value && flashes.TryGetValue(type, out var f))
             {
                 flash.localPosition = model.Anchor("muzzle");
                 flash.localRotation = Quaternion.Euler(0, 0, UnityEngine.Random.Range(0f, 360f));

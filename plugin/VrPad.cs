@@ -81,6 +81,9 @@ namespace HotdVrPlus
                 if (now[name] != 0) { ignored.Add(name); now[name] = before[name] = 0; }
         }
 
+        /// <summary>B went down this frame.</summary>
+        public static bool BackPressed { get { if (!Active) return false; Sample(); return now["B"] > 0.5f && !(before.TryGetValue("B", out float was) && was > 0.5f); } }
+
         private static float On(bool pressed) => pressed ? 1 : 0;
         private static float Dead(float v) => Mathf.Abs(v) < 0.2f ? 0 : v;
 
@@ -171,6 +174,15 @@ namespace HotdVrPlus
             [HarmonyPatch(typeof(Player), "RemoveInputEventDelegate", typeof(Action<InputActionEventData>), typeof(UpdateLoopType), typeof(InputActionEventType), typeof(int)), HarmonyPostfix]
             private static void RemoveAction(Player __instance, Action<InputActionEventData> callback, InputActionEventType eventType, int actionId) =>
                 listeners.RemoveAll(l => l.Player == __instance && l.Tell == callback && l.When == eventType && l.Action == actionId);
+
+            // With VR controllers it does not matter that a gamepad went away, and the message would stop the game.
+            [HarmonyPatch(typeof(MP_ControllerDisconnectedPopup), "UpdatePopupState"), HarmonyPrefix]
+            private static bool NoGamepadNeeded(MP_ControllerDisconnectedPopup __instance)
+            {
+                if (!Active || HD_SaveDataHandler.PlaythroughState.IsMultiplayer) return true;
+                if (__instance.gameObject.activeSelf) __instance.gameObject.SetActive(false);
+                return false;
+            }
 
             // Text fields ask what kind of device it was. Our news comes without an action.
             [HarmonyPatch(typeof(MP_InputFieldTMPro), "isCurrentInputSourceSupported"), HarmonyPrefix]

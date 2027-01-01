@@ -12,6 +12,12 @@ if (-not (Test-Path "$PSScriptRoot\build\weapons\*.hvm")) {
 # The muzzle flashes and empty shells go with them.
 Copy-Item "$PSScriptRoot\assets\effects\*" "$PSScriptRoot\build\weapons"
 
+# And the glove for the other hand, made by blender\glove.py.
+Copy-Item "$PSScriptRoot\assets\hand\*" "$PSScriptRoot\build\weapons"
+
+New-Item -ItemType Directory -Force "$PSScriptRoot\build\sounds" | Out-Null
+Copy-Item "$PSScriptRoot\assets\sounds\*.wav" "$PSScriptRoot\build\sounds"
+
 foreach ($p in "plugin\HotdVrPlus.csproj", "test\HotdVrPlus.Test.csproj") {
     if (-not (Test-Path "$PSScriptRoot\$p")) { continue }
     $name = [IO.Path]::GetFileNameWithoutExtension($p)

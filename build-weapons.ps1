@@ -1,7 +1,7 @@
 param([string]$Out = "$PSScriptRoot\build\weapons", [string]$Only = "", [int]$Size = 2048)
 # Models, bakes and exports every version of every weapon. -Only takes a pattern such as "pistol".
 $blender = "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"
-$names = 'pistol', 'pistol_compact', 'pistol_hunter', 'assaultrifle', 'assaultrifle_cqb', 'assaultrifle_marksman', 'crossbow', 'crossbow_scout',
+$names = 'pistol_black', 'assaultrifle_black', 'grenadelauncher_black', 'stakegun_black', 'pistol', 'pistol_compact', 'pistol_hunter', 'assaultrifle', 'assaultrifle_cqb', 'assaultrifle_marksman', 'crossbow', 'crossbow_scout',
     'crossbow_tactical', 'grenadelauncher', 'grenadelauncher_sawnoff', 'grenadelauncher_heavy', 'stakegun', 'stakegun_silver', 'stakegun_industrial'
 New-Item -ItemType Directory -Force $Out | Out-Null
 $todo = @($names | Where-Object { $_ -match $Only })

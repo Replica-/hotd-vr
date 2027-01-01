@@ -12,7 +12,7 @@ if ($newer) { throw "Run build.ps1 first. Changed since the last build: $($newer
 if (@(Get-ChildItem "$PSScriptRoot\build\runtime" -Recurse -File).Count -lt 26) { throw "build\runtime is not complete. Run get-runtime.ps1." }
 $weapons = "$PSScriptRoot\build\weapons"
 $models = @(Get-ChildItem $weapons -Filter *.hvm)
-if ($models.Count -ne 18) { throw "Expected 15 weapon and 3 shell models in build\weapons, found $($models.Count). Run build-weapons.ps1." }
+if ($models.Count -ne 19) { throw "Expected 15 weapon models, 3 shells and the glove in build\weapons, found $($models.Count). Run build-weapons.ps1." }
 foreach ($m in $models) {
     foreach ($map in "base", "mrao", "normal") {
         if (-not (Test-Path "$weapons\$($m.BaseName)_$map.png")) { throw "Missing $($m.BaseName)_$map.png. Run build-weapons.ps1." }
@@ -22,6 +22,8 @@ foreach ($m in $models) {
 foreach ($kind in "pistol", "rifle", "launcher", "gas") {
     foreach ($view in "side", "front") { if (-not (Test-Path "$weapons\flash_${kind}_$view.png")) { throw "Missing flash_${kind}_$view.png. Run build.ps1." } }
 }
+
+if (@(Get-ChildItem "$PSScriptRoot\build\sounds" -Filter *.wav).Count -ne 10) { throw "Expected 10 sounds in build\sounds. Run build.ps1." }
 
 $version = ([xml](Get-Content "$PSScriptRoot\plugin\HotdVrPlus.csproj")).Project.PropertyGroup.Version
 New-Item -ItemType Directory -Force "$PSScriptRoot\build\installer" | Out-Null

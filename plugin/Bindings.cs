@@ -15,7 +15,7 @@ namespace HotdVrPlus
 
     public enum VrAction
     {
-        Fire, Reload, ReleaseSlide, Grab, NextWeapon, PreviousWeapon, NextVersion, Flashlight, Pause,
+        Fire, Reload, ReleaseSlide, Grab, NextWeapon, PreviousWeapon, NextVersion, Flashlight, Pause, VrOptions,
         SelectPistol, SelectAssaultRifle, SelectCrossbow, SelectGrenadeLauncher, SelectStakeGun
     }
 
@@ -37,13 +37,17 @@ namespace HotdVrPlus
             void Add(VrAction action, VrButton button, string help) => map[action] = config.Bind("Controls", action.ToString(), button, help);
             Add(VrAction.Fire, VrButton.GunTrigger, "Shoot.");
             Add(VrAction.Reload, VrButton.GunLowerButton, "Arcade reload: press while the gun points off screen. Realistic reload: ejects the clip. May share the Fire button.");
-            Add(VrAction.ReleaseSlide, VrButton.OtherUpperButton, "Realistic reload: cocks the gun without pulling the slide by hand.");
-            Add(VrAction.Grab, VrButton.OtherGrip, "Other hand: hold the foregrip, take a clip from the waist, or pull the slide.");
+            Add(VrAction.ReleaseSlide, VrButton.OtherStickClick, "Realistic reload: cocks the gun without pulling the slide by hand.");
+            Add(VrAction.Grab, VrButton.OtherGrip, "Other hand: hold the foregrip, take a clip from the waist, or pull the slide. The other trigger does the same while it has no job of its own.");
             Add(VrAction.NextWeapon, VrButton.GunStickRight, "Next weapon.");
             Add(VrAction.PreviousWeapon, VrButton.GunStickLeft, "Previous weapon.");
             Add(VrAction.NextVersion, VrButton.GunStickUp, "Next version of the gun in your hand.");
             Add(VrAction.Flashlight, VrButton.OtherLowerButton, "Flashlight on or off.");
             Add(VrAction.Pause, VrButton.GunUpperButton, "Pause and open the options.");
+            Add(VrAction.VrOptions, VrButton.OtherUpperButton, "Pause and open the VR options.");
+            // Until 0.4 this button cocked the gun, and the settings file still says so.
+            if (Get(VrAction.ReleaseSlide) == VrButton.OtherUpperButton && Get(VrAction.VrOptions) == VrButton.OtherUpperButton)
+                map[VrAction.ReleaseSlide].Value = VrButton.OtherStickClick;
             foreach (var a in AllActions)
                 if (!map.ContainsKey(a)) Add(a, VrButton.None, "Switch straight to this weapon.");
         }
@@ -72,6 +76,16 @@ namespace HotdVrPlus
 
         public static bool Held(VrAction action) { Sample(); return held[(int)Get(action)]; }
         public static bool Down(VrAction action) { Sample(); int b = (int)Get(action); return held[b] && !before[b]; }
+
+        /// <summary>The other hand closes on something: with its own button, or with the trigger while that has no other job.</summary>
+        public static bool Grabbing { get { Sample(); return Grabs(held); } }
+        public static bool GrabDown { get { Sample(); return Grabs(held) && !Grabs(before); } }
+        private static bool Grabs(bool[] frame) => frame[(int)Get(VrAction.Grab)] || frame[(int)VrButton.OtherTrigger] && TriggerIsFree();
+        private static bool TriggerIsFree()
+        {
+            foreach (var a in AllActions) if (Get(a) == VrButton.OtherTrigger) return false;
+            return true;
+        }
 
         /// <summary>Reads the controllers once per frame, whoever asks first.</summary>
         public static void Sample()

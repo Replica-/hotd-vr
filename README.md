@@ -2,7 +2,7 @@
 
 A VR mod for THE HOUSE OF THE DEAD: Remake. It starts the headset, tracks your head and hands, and gives you
 guns you really aim, two ways to reload, buttons you can change, and 15 weapon models made in Blender
-(three versions of each gun). You need your own copy of the game. It changes no game files and needs no other mod.
+(several versions of each gun). You need your own copy of the game. It changes no game files and needs no other mod.
 
 ![Aiming the pistol at a zombie in the first level](docs/level.jpg)
 
@@ -36,12 +36,37 @@ These are the defaults. Every button can be changed in the game's options, on th
 | Fire | Gun hand trigger |
 | Reload, or eject the clip | Gun hand lower button (A) |
 | Pause and open the options | Gun hand upper button (B) |
-| Cock the gun | Other hand upper button, or pull the slide with the other hand |
+| Pause and open the VR options | Other hand upper button |
+| Skip a cutscene | B |
+| Cock the gun | Pull the slide with the other hand, or press that hand's stick |
 | Next / previous weapon | Gun hand stick right / left |
 | Change gun version | Gun hand stick up |
-| Grab (foregrip, clip, slide) | Other hand grip |
+| Grab (foregrip, clip, slide) | Other hand grip or trigger |
 | Flashlight | Other hand lower button |
 | Pick a weapon directly | Not set |
+
+Your other hand is shown as a black glove, so you can see where it takes a clip from the pouch at your belt and how it
+pulls the slide. It is only there for the Realistic reload, and there are no hands on the gun itself.
+
+### VR options
+
+The first rows choose which version of each gun you hold. Then come the VR options of the mod for The Typing of the Dead:
+Overkill, in the same order:
+
+| Option | Choices |
+| --- | --- |
+| Reload | Arcade, Realistic |
+| Crosshair | Normal (the game's own), On the target (a red dot), Laser pointer, Off |
+| Muzzle flash | On, Off |
+| Steady camera | On: no shaking, no camera kick and no bounce with every step. Off: as in the game |
+| Gun hand | Right, Left, The one that fires |
+| Belt height below head | 0.40 to 0.80 m |
+| In-game display distance | 1 to 12 m, at the same size to the eye |
+| Menu and display resolution | As the game, 1080p, 1440p |
+| Vibration | On, Off |
+| Recentre view | Puts you back in the middle |
+
+Below them are the buttons and the settings for aiming and speed.
 
 **Aim down the sights** by raising the gun to your eye. Shots then land where the sights point, the laser
 hides, and the gun is steadier.
@@ -50,7 +75,7 @@ hides, and the gun is steadier.
 
 ## Weapons
 
-Three versions of each gun, changed with the stick or on the VR tab: pistol, assault rifle, crossbow, grenade launcher and stake gun.
+Four versions of the pistol, assault rifle, grenade launcher and stake gun and three of the crossbow, changed with the stick or at the top of the VR tab.
 
 ![All 15 weapon models in the game](docs/guns.jpg)
 
@@ -65,10 +90,11 @@ when you reload. The crossbow keeps the game's own effect.
   button to reload with the trigger, like the arcade cabinet.
 - **Realistic** (pistol and assault rifle): press reload to eject the clip, reach to your waist with the
   other hand and grab a new one, and push it into the gun. If you fired the last round, cock the gun before
-  it fires again. A round left in the chamber can still be fired, and then no cocking is needed.
+  it fires again: grab the slide or bolt, pull it back and let go. You can take a clip before ejecting the old one, to have
+  it ready: it goes in as soon as the gun is empty. Clips and the slide are taken with the grip or the trigger of that hand. A round left in the chamber can still be fired, and then no cocking is needed.
   The crossbow, grenade launcher and stake gun have no clip and always use Arcade.
 
-If the clips are too high or low for you, change "Clip height below head". If the gun points too high or low
+If the clips are too high or low for you, change "Belt height below head". If the gun points too high or low
 in your hand, change "Gun angle in hand". Settings are saved in `BepInEx\config\HotdVrPlus.cfg`.
 
 ## Frame rate
@@ -96,11 +122,13 @@ in a mod for someone else's game, so they are not in the setup file or in this r
 
 ## Assets
 
-Everything here was modelled and rendered in Blender for this mod.
+The models and pictures here were made in Blender for this mod.
 
-**Weapons**, three versions of each:
+**Weapons**, all versions:
 
 ![All 15 weapons in the studio](docs/assets-weapons.jpg)
+
+**The glove and the clip pouch**: `blender/glove.py` builds them, with one shape for every grip.
 
 **Muzzle flashes**: burning gas rendered as real volumes, then shown in the game as a few crossed pictures.
 
@@ -113,6 +141,8 @@ Everything here was modelled and rendered in Blender for this mod.
 `assets/weapons` holds the finished weapons: the Blender file, the model the game loads (`.hvm`) and its textures.
 All of them are made by `blender/build_weapons.py`. `build.ps1` uses these when `build\weapons` is empty, so you do not need Blender.
 `assets/effects` holds the muzzle flashes and empty shells, made by `blender/muzzle_flash.py` and `blender/shells.py`.
+`assets/sounds` holds the sounds of taking, ejecting and inserting a clip and of the slide, made with the
+Stable Audio 3 Medium model by `audio/make_sounds.py` and `audio/pick_sounds.py`. Shots use the game's own sounds.
 The pictures in this section are made by `blender/gallery.py`; the others come from the test runs, without a headset.
 
 ## Scripts

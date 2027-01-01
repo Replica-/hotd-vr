@@ -10,6 +10,7 @@ $ErrorActionPreference = "Stop"
 $data = "The House of the Dead Remake_Data"
 $exe = "The House of the Dead Remake.exe"
 $out = "$PSScriptRoot\build\testout"
+. "$PSScriptRoot\test-desktop.ps1"
 
 # Tip: loading is slow and uneven from a hard drive. Put a real copy of the data folder in RunDir on an SSD first and it is used instead of a link.
 if (-not (Test-Path "$RunDir\$exe")) {
@@ -45,7 +46,9 @@ foreach ($part in $Parts) {
     New-Item -ItemType Directory -Force "$out\$part" | Out-Null
     $env:HOTD_TEST_ONLY = $part
     $env:HOTD_TEST_OUT = "$out\$part"
-    $runs[$part] = Start-Process "$RunDir\$exe" "$(if (-not $vr) { "-batchmode" }) $(if ($timing -and -not $vr) { $GameArgs }) -logFile `"$out\$part\player.log`"" -WorkingDirectory $RunDir -PassThru -WindowStyle $(if ($vr) { "Normal" } else { "Hidden" })
+    $log = "-logFile `"$out\$part\player.log`""
+    $runs[$part] = if ($vr) { Start-Process "$RunDir\$exe" $log -WorkingDirectory $RunDir -PassThru }
+        else { [OwnDesktop]::Start("$RunDir\$exe", "-batchmode $(if ($timing) { $GameArgs }) $log", $RunDir) }
 }
 $bad = 0
 foreach ($part in $Parts) {

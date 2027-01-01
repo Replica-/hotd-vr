@@ -16,7 +16,7 @@ namespace HotdVrPlus.Test
     /// </summary>
     [BepInPlugin("HotdVrPlus.Test", "HotdVrPlus.Test", "0.1.0")]
     [BepInDependency(Plugin.Id)]
-    public class TestPlugin : BaseUnityPlugin
+    public partial class TestPlugin : BaseUnityPlugin
     {
         private static string outDir;
         private static readonly List<string> lines = new List<string>();
@@ -45,7 +45,7 @@ namespace HotdVrPlus.Test
                 VrPad.Focused = () => false;   // what is typed on this PC meanwhile is not for the test
                 Plugin.StartHeadset = () => true;   // no headset, but everything else
                 VrRig.Tracking = false;
-                if (Only == "pad") HandInput.Headset = () => true;   // draw as if the headset were on
+                if (Only == "pad" || Filming) HandInput.Headset = () => true;   // draw as if the headset were on
                 HandInput.Eyes = () => eyes();
                 HandInput.Head = () => HD_PlayerCamera.GetCamera() != null ? HD_PlayerCamera.GetCamera().transform : null;
             }
@@ -81,7 +81,7 @@ namespace HotdVrPlus.Test
             // Unity remembers the last resolution in the registry, so leave it alone.
             [HarmonyPatch(typeof(HD_QualitySettingsHandler), "ChangeCurrentResolution"), HarmonyPrefix] static bool NoResolution() => false;
             [HarmonyPatch(typeof(FMOD.Studio.System), "initialize"), HarmonyPrefix]
-            static void Silent(FMOD.Studio.System __instance)
+            static void Silent(FMOD.Studio.System __instance, ref FMOD.Studio.INITFLAGS studioflags, ref IntPtr extradriverdata)
             {
                 __instance.getCoreSystem(out var core);
                 core.setOutput(FMOD.OUTPUTTYPE.NOSOUND);
@@ -121,7 +121,7 @@ namespace HotdVrPlus.Test
 
         private IEnumerator Watchdog()
         {
-            yield return new WaitForSecondsRealtime(Only == "speed" ? 330 : Only == "vr" ? 280 : 200);
+            yield return new WaitForSecondsRealtime(Only == "speed" ? 330 : Only == "vr" ? 280 : Filming ? 560 : 200);
             failures++;
             Finish("timed out");
         }
@@ -245,6 +245,7 @@ namespace HotdVrPlus.Test
             }
             yield return EnterLevel();
             if (Only == "pad") { yield return PadInLevel(); yield break; }
+            if (Filming) { yield return Film(rig); yield break; }
             yield return Controls(rig);
             MP_LevelLoader.Instance.LoadMainMenu();
             yield return null;
@@ -384,6 +385,7 @@ namespace HotdVrPlus.Test
             Note($"     scene={active} loaded={MP_LevelLoader.Instance.LevelIsFullyLoaded} current={MP_LevelLoader.Instance.CurrentLevel}");
 
             if (Only == "menu") { yield return new WaitForSecondsRealtime(2); yield return Menu("main menu"); Finish(""); }
+            if (Only == "title") { yield return new WaitForSecondsRealtime(2); yield return Title(); Finish(""); }
             if (Only == "pad") { yield return new WaitForSecondsRealtime(3); yield return PadInMenu(); yield return PointInMenu(); }
             MP_LevelLoader.Instance.LoadGameplayLevel(0);
             yield return Until(() => !MP_LevelLoader.Instance.LevelIsFullyLoaded, 20, "level load started");
@@ -403,7 +405,8 @@ namespace HotdVrPlus.Test
                 if (levelIsIn && HD_ReadyCheckPanel.PlayersReady && !loader.LevelIsFullyLoaded) loader.OnPlayersReady();
                 // Hurry through the opening cutscene.
                 Time.timeScale = HD_Cutscene.IsCutsceneActive ? 10f : 1f;
-                if (Only == "pad" && HD_Cutscene.IsCutsceneActive && !seenCutscene) { seenCutscene = true; yield return new WaitForSecondsRealtime(0.5f); HeadView("view_cutscene.png"); }
+                if (Only != "pad" && HD_Cutscene.IsCutsceneActive) HD_Cutscene.Skip();
+                if (Only == "pad" && HD_Cutscene.IsCutsceneActive && !seenCutscene) { seenCutscene = true; yield return SkipWithB(); }
                 yield return null;
             }
             Time.timeScale = 1f;
@@ -414,6 +417,30 @@ namespace HotdVrPlus.Test
 
         private static bool seenCutscene;
 
+        /// <summary>One short press of B, at normal speed and as early as possible, ends the opening cutscene well before its end.</summary>
+        private IEnumerator SkipWithB()
+        {
+            Time.timeScale = 1f;
+            var current = Traverse.Create(typeof(HD_Cutscene)).Field("current");
+            var scene = current.GetValue<HD_Cutscene>();
+            float length = scene.Duration, began = Time.time;
+            yield return new WaitForSecondsRealtime(0.5f);
+            HeadView("view_cutscene.png");
+            Note($"     cutscene {scene.name}, {length:0.0} s, may be skipped: {HD_Cutscene.CanSkip()}");
+            Set(false, lower: true); yield return new WaitForSecondsRealtime(0.1f); Set(false);
+            yield return new WaitForSecondsRealtime(1.5f);
+            HeadView("view_skip.png");
+            var hint = Traverse.Create(FindObjectOfType<HD_CutsceneUI>()).Field("skipHint").GetValue<TMPro.TMP_Text>();
+            Note($"     hint \"{hint.text}\" showing={hint.gameObject.activeInHierarchy}");
+            Check("the cutscene plays on without B", HD_Cutscene.IsCutsceneActive && current.GetValue<HD_Cutscene>() == scene);
+            Set(false, upper: true); yield return new WaitForSecondsRealtime(0.1f); Set(false);
+            float limit = Time.realtimeSinceStartup + 40;
+            while (HD_Cutscene.IsCutsceneActive && current.GetValue<HD_Cutscene>() == scene && Time.realtimeSinceStartup < limit) yield return null;
+            Check("B skips a cutscene", Time.time - began < length - 3, $"over after {Time.time - began:0.0} of {length:0.0} s");
+            yield return new WaitForSecondsRealtime(1);
+            Check("B does not open the options as well", !MegaPixel.ApplicationManagement.MP_ApplicationManager.IsPaused);
+        }
+
         private static void Screen(string file)
         {
             var cam = VrPanel.Instance.Camera;
@@ -422,11 +449,11 @@ namespace HotdVrPlus.Test
         }
 
         /// <summary>With no window nothing draws by itself, and menus skip every other frame.</summary>
-        private static void DrawMenus()
+        private static void DrawMenus(int times = 3)
         {
             var cam = VrPanel.Instance.Camera;
             if (cam.TryGetComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData>(out var data)) data.fullscreenPassthrough = false;
-            for (int i = 0; i < 3; i++) cam.Render();
+            for (int i = 0; i < times; i++) cam.Render();
         }
 
         /// <summary>What one eye would see, drawn by the real headset camera.</summary>
@@ -457,6 +484,42 @@ namespace HotdVrPlus.Test
             yield return new WaitForSecondsRealtime(0.1f);
             Set(isLeft);
             yield return new WaitForSecondsRealtime(0.6f);
+        }
+
+        /// <summary>Left alone, the game fades its main menu away for a film. In VR that must never lock the menu, whatever the film does.</summary>
+        private static IEnumerator Title()
+        {
+            var movie = FindObjectOfType<HD_MainMenuMovieController>();
+            var t = Traverse.Create(movie);
+            var film = t.Field("mainMenuVideoController").GetValue<MP_VideoPlayerController>();
+            var player = t.Field("videoPlayer").GetValue<UnityEngine.Video.VideoPlayer>();
+            var title = t.Field("pressAnyKeyDisplay").GetValue<HD_PressAnyKeyDisplay>();
+            var again = t.Field("simplePressAnyKeyDisplay").GetValue<HD_SimplePressAnyKeyDisplay>();
+            var menu = t.Field("mainMenu").GetValue<MP_Menu>();
+            var group = t.Field("mainMenuCanvasGroup").GetValue<CanvasGroup>();
+            Func<string> how = () => $"started={title.AlreadyFinalized} menu={menu.State} hidden={t.Field("menuHidden").GetValue<bool>()} alpha={group.alpha:0.00} pressStart={again.IsVisible} "
+                + $"film={(film.CurrentVideoClip != null ? film.CurrentVideoClip.name : "none")} playing={film.IsPlaying} changing={t.Field("imageTransition").GetValue() != null} selected={Name(Selected)}";
+            Func<bool> usable = () => menu.State == MP_Menu.MenuState.Open && group.alpha > 0.95f && !again.IsVisible && Selected != null;
+            Note("     " + how());
+            for (int i = 0; i < 12 && !title.AlreadyFinalized; i++) { yield return Tap(false, lower: true); Note("     " + how()); }
+            Check("a button starts from the title", title.AlreadyFinalized, how());
+            for (int i = 0; i < 12; i++) { yield return new WaitForSecondsRealtime(2); Note($"     left alone {i * 2 + 2} s: {how()}"); }
+            Check("the menu stays when left alone", usable(), how());
+            Screen("screen_title.png");
+            yield return Tap(false, lower: false, upper: true);
+            yield return new WaitForSecondsRealtime(3);
+            Check("the menu is there after a button", usable(), how());
+            // The tutorial film is next and never starts. The game then waits for it before it listens to any button.
+            t.Method("setVideo", false).GetValue();
+            yield return new WaitForSecondsRealtime(0.4f);
+            player.enabled = false;
+            film.PlayClip(t.Field("tutorialClip").GetValue<UnityEngine.Video.VideoClip>());
+            yield return new WaitForSecondsRealtime(7);
+            Note("     tutorial film: " + how());
+            for (int i = 0; i < 4; i++) { yield return Tap(true, y: -1); yield return new WaitForSecondsRealtime(2); Note("     film stuck: " + how()); }
+            var was = Selected;
+            yield return Tap(true, y: -1);
+            Check("a stuck film does not lock the menu", usable() && Selected != was, how());
         }
 
         /// <summary>The controllers work the menus with no gamepad and no gamepad driver.</summary>
@@ -500,6 +563,7 @@ namespace HotdVrPlus.Test
         /// <summary>Aims the gun hand at the middle of a menu item.</summary>
         private void AimAt(Component item)
         {
+            if (item == null) return;   // an open list is gone once something in it is chosen
             var box = (RectTransform)item.transform;
             Vector2 pixel = VrPanel.Instance.Camera.WorldToScreenPoint(box.TransformPoint(box.rect.center));
             Vector3 from = VrRig.Instance.transform.TransformPoint(new Vector3(0.2f, -0.3f, 0.2f));
@@ -544,7 +608,7 @@ namespace HotdVrPlus.Test
             yield return PointAt(tab, true);
             Check("the VR tab opens by pointing", page.State == MP_Menu.MenuState.Open);
             if (page.State != MP_Menu.MenuState.Open) { Screen("screen_vr.png"); yield break; }
-            var row = page.GetComponentsInChildren<MP_DropdownTMPro>().First();
+            var row = page.GetComponentsInChildren<MP_DropdownTMPro>().First(r => r.name == "drdw_Reload");
             yield return PointAt(row, true);
             Check("a VR row opens by pointing", row.IsShowing);
             var choice = row.GetComponentsInChildren<UnityEngine.UI.Toggle>().Where(t => t.isActiveAndEnabled).ElementAtOrDefault(1);
@@ -578,6 +642,14 @@ namespace HotdVrPlus.Test
         {
             var rig = VrRig.Instance;
             Transform head = rig.Head.transform;
+            var shake = FindObjectOfType<HD_CameraShake>();
+            Plugin.SteadyCamera.Value = true;
+            shake.StartShake();
+            Check("a steady camera does not shake", !shake.IsShaking);
+            Plugin.SteadyCamera.Value = false;
+            shake.StartShake();
+            Check("without it the game shakes as before", shake.IsShaking);
+            yield return new WaitForSecondsRealtime(2);
             Check("the view follows the game's camera", rig.Game == HD_PlayerCamera.GetCamera() && Vector3.Distance(rig.transform.position, rig.Game.transform.position) < 0.01f, rig.Game.name);
             Check("only the headset draws the level", Camera.allCameras.Where(c => c != rig.Head && c.targetTexture == null)
                 .All(c => c.TryGetComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData>(out var d) && d.fullscreenPassthrough), string.Join(",", Camera.allCameras.Select(c => c.name).ToArray()));
@@ -661,6 +733,9 @@ namespace HotdVrPlus.Test
             Check("moves down the rows", top.FindSelectableOnDown() == rows[1] && rows[1].FindSelectableOnUp() == top);
 
             top.value = 1;
+            Check("menu changes the gun", top.name == "drdw_Pistol" && Plugin.Version[WeaponType.Pistol].Value == WeaponRig.Versions[WeaponType.Pistol][1]);
+            top.value = 0;
+            rows.First(r => r.name == "drdw_Reload").value = 1;
             Check("menu sets the reload style", Plugin.Reloading.Value == ReloadMode.Realistic);
             rows.First(r => r.name == "drdw_Fire").value = (int)VrButton.GunGrip;
             Check("menu changes a button", Bindings.Get(VrAction.Fire) == VrButton.GunGrip);
@@ -759,19 +834,62 @@ namespace HotdVrPlus.Test
             yield return Press(level, false, trigger: 1);
             Check($"{type}: will not fire until cocked", w.Ammo == full && clips.Blocks(w));
 
-            if (withButton) yield return Press(level, true, upper: true);
+            if (withButton)
+            {
+                level(); hands[true] = new HandState { StickClick = true }; yield return null; level(); yield return null;
+                Set(true); level(); yield return null;
+            }
             else
             {
                 Vector3 rack() => rig.transform.TransformPoint(rig.Model.Anchor("rack"));
                 Action at = () => { level(); left.position = rack(); };
                 at(); yield return null; Set(true, grip: 1); at(); yield return null; at(); yield return null;
                 bool took = clips.PullingSlide;
-                for (int i = 0; i < 10; i++) { level(); left.position = rack() - rig.transform.forward * 0.004f * i; yield return null; }
+                Transform moving = rig.Model.Part("slide") ?? rig.Model.Part("bolt");
+                float pivot = rig.Model.Pivots[rig.Model.Part("slide") != null ? "slide" : "bolt"].z, furthest = -1, front = 1;
+                for (int i = 0; i < 12; i++) { level(); left.position = rack(); yield return null; front = moving.localPosition.z - pivot; }
+                for (int i = 0; i < 20; i++) { level(); left.position = rack() - rig.transform.forward * 0.002f * i; yield return null; furthest = moving.localPosition.z - pivot; }
                 Check($"{type}: slide can be pulled by hand", took && clips.SlidePull > 0.9f, $"{clips.SlidePull:0.00}");
+                Check($"{type}: the slide moves with the hand", front - furthest > 0.015f, $"{front * 1000:0} > {furthest * 1000:0} mm");
+                Check($"{type}: it is not cocked before the slide goes forward", clips.NeedsCocking(type));
+                Check($"{type}: the slide is heard going back", GunSound.Played.LastOrDefault()?.EndsWith("_back") == true, string.Join(" ", GunSound.Played.ToArray()));
                 Set(true); level(); yield return null;
             }
             yield return Press(level, false, trigger: 1);
             Check($"{type}: cocked and firing again", w.Ammo < full && !clips.Blocks(w), $"{full} -> {w.Ammo}");
+
+            Check($"{type}: heard: out, taken, in and forward", new[] { "eject", "take", "insert", "forward" }.All(n => GunSound.Played.Any(f => f.EndsWith("_" + n))), string.Join(" ", GunSound.Played.ToArray()));
+
+            // A clip taken with the trigger while the old one is still in goes in from 11.5 cm, as soon as the old one is out.
+            pose = () => { level(); left.position = waist(); };
+            pose(); yield return null; Set(true, trigger: 1); pose(); yield return null; pose(); yield return null;
+            Check($"{type}: the trigger takes a clip while one is still in", clips.HoldingClip && clips.ClipIn(type));
+            Vector3 centre = rig.Model.Part("mag").GetComponent<MeshFilter>().sharedMesh.bounds.center;
+            Action beside = () => { level(); left.position = rig.transform.TransformPoint(rig.Model.Pivots["mag"] + centre) - rig.transform.up * 0.115f * rig.transform.lossyScale.y; };
+            for (int i = 0; i < 4; i++) { beside(); yield return null; }
+            bool waited = clips.HoldingClip && w.Ammo < w.MagazineSize;
+            Set(false, lower: true); beside(); yield return null; beside(); yield return null; Set(false);
+            for (int i = 0; i < 3; i++) { beside(); yield return null; }
+            Check($"{type}: it snaps in once the old one is out", waited && !clips.HoldingClip && clips.ClipIn(type) && w.Ammo == w.MagazineSize, $"{w.Ammo}/{w.MagazineSize}");
+            Set(true); level(); yield return null;
+
+            if (!withButton)
+            {
+                // Already squeezing the trigger when the hand comes near the slide from 15 cm off.
+                yield return EmptyWithTrigger(w, 0, level);
+                yield return Press(level, false, lower: true);
+                pose(); yield return null; Set(true, trigger: 1); pose(); yield return null; pose(); yield return null;
+                for (int i = 0; i < 4; i++) { beside(); yield return null; }
+                Check($"{type}: loading does not grab the slide by itself", clips.ClipIn(type) && !clips.PullingSlide && clips.Blocks(w));
+                pose(); yield return null; pose(); yield return null;
+                Vector3 off() => rig.transform.TransformPoint(rig.Model.Anchor("rack")) + rig.transform.up * 0.15f * rig.transform.lossyScale.y;
+                for (int i = 0; i < 3; i++) { level(); left.position = off(); yield return null; }
+                Check($"{type}: a closed hand takes the slide from 15 cm", clips.PullingSlide);
+                for (int i = 0; i < 20; i++) { level(); left.position = off() - rig.transform.forward * 0.002f * i; yield return null; }
+                for (int i = 0; i < 20; i++) { level(); left.position = off() - rig.transform.forward * 0.002f * (19 - i); yield return null; }
+                Check($"{type}: back and forward cocks it", !clips.Blocks(w) && w.Ammo == w.MagazineSize);
+                Set(true); level(); yield return null;
+            }
 
             // With a round still in the chamber there is no need to cock it.
             yield return Press(level, false, lower: true);
@@ -865,15 +983,17 @@ namespace HotdVrPlus.Test
                     Vector3 line = rig.transform.TransformPoint(sight), to = rig.SightPoint - line;
                     float off = Vector3.Cross(rig.AimRay.direction, rig.SightPoint - rig.AimRay.origin).magnitude;
                     float straight = Vector3.Cross(rig.transform.forward, rig.SightPoint - rig.AimRay.origin).magnitude;
+                    // Right in front of the muzzle a shot goes straight on purpose.
+                    bool touching = to.magnitude <= (rig.Model.Anchor("muzzle").z - sight.z) * rig.transform.lossyScale.z + 0.3f;
                     bool optic = rig.Model.Anchors.ContainsKey("optic"), dot = rig.transform.Find("LaserDot").gameObject.activeSelf;
-                    Check($"sights of {name}", !already &&rig.Sighted && Vector3.Angle(to, rig.transform.forward) < 0.05f && off < 0.002f && dot == optic,
+                    Check($"sights of {name}", !already &&rig.Sighted && Vector3.Angle(to, rig.transform.forward) < 0.05f && (touching ? Mathf.Abs(off - straight) < 0.002f : off < 0.002f) && dot == optic,
                         $"sighted={rig.Sighted}, playing={WeaponRig.InPlay}, hits {off * 1000:0.0} mm from the sight point, {straight * 1000:0} mm without; {(optic ? "aiming dot" : "iron")} at {to.magnitude:0.0} m");
                     Shoot(eyes()[1], eyes()[1] + rig.transform.forward, $"ads_{name}.png", 45);
                     eyes = () => noEyes;
                     level(); yield return null;
                     if (rig.Sighted) Check($"{name} lowers again", false);
                 }
-                Plugin.Version[type].Value = "standard";
+                Plugin.Version[type].Value = WeaponRig.Versions[type][0];
                 level(); yield return null;
             }
 
@@ -1020,9 +1140,9 @@ namespace HotdVrPlus.Test
             Set(false); yield return Frames(2);
 
             Set(false, y: 1f); yield return Frames(3);
-            Check("stick up: next version", rig.Model.Root.name.EndsWith("cqb"), rig.Model.Root.name);
+            Check("stick up: next version", rig.Model.Root.name.EndsWith(WeaponRig.Versions[before][1] == "standard" ? "rifle" : WeaponRig.Versions[before][1]), rig.Model.Root.name);
             Set(false); yield return Frames(2);
-            Plugin.Version[before].Value = "standard";
+            Plugin.Version[before].Value = WeaponRig.Versions[before][0];
 
             // --- pause, and the options inside the pause menu
             Func<bool> paused = () => MegaPixel.ApplicationManagement.MP_ApplicationManager.IsPaused;
@@ -1036,6 +1156,14 @@ namespace HotdVrPlus.Test
             Check("B again goes back to the pause menu", paused() && MP_MenuNavigationManager.IsMainMenuOpened(), $"{MP_MenuNavigationManager.GetOpenedMenu()}");
             yield return Tap(false, upper: true); yield return new WaitForSecondsRealtime(1);
             Check("and then to the game", !paused());
+            Set(true, upper: true); yield return new WaitForSecondsRealtime(1.5f);
+            Func<bool> onVr = () => inOptions() && MP_MenuNavigationManager.GetOpenedMenu().GetPathToRoot().Any(m => m.name == "group_VrPlusOptions" && m.State == MP_Menu.MenuState.Open);
+            Check("the other hand's upper button opens the VR options", paused() && onVr(), $"{MP_MenuNavigationManager.GetOpenedMenu()}");
+            Set(true); yield return new WaitForSecondsRealtime(1);
+            Check("letting go of it keeps them open", paused() && onVr(), $"{MP_MenuNavigationManager.GetOpenedMenu()}");
+            yield return Tap(false, upper: true); yield return new WaitForSecondsRealtime(1);
+            yield return Tap(false, upper: true); yield return new WaitForSecondsRealtime(1);
+            Check("B twice goes back to the game from there", !paused(), $"{MP_MenuNavigationManager.GetOpenedMenu()}");
             HD_GameManager.Pause(); yield return new WaitForSecondsRealtime(1.5f);
             yield return Menu("pause menu");
             HD_GameManager.Resume();
